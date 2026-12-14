@@ -28,6 +28,11 @@
         <span class="brand-sub">projects from around the world</span>
       </div>
       <div class="actions">
+        <button id="btn-account" class="btn btn-ghost btn-account hidden" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="gh"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <img id="account-avatar" class="account-avatar hidden" alt="" />
+          <span id="account-label" class="btn-label">Sign in</span>
+        </button>
         <button id="btn-settings" class="btn btn-ghost btn-icon" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg>
         </button>
@@ -43,6 +48,16 @@
     </header>
 
     <div id="tooltip" class="tooltip hidden"></div>
+
+    <div id="account-menu" class="settings account-menu hidden" role="menu">
+      <p class="account-who">Signed in as <strong id="account-login"></strong></p>
+      <button id="btn-signout" class="btn btn-ghost btn-block btn-small" role="menuitem">Sign out</button>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite">
+      <span id="toast-text"></span>
+      <span id="toast-actions"></span>
+    </div>
 
     <div id="settings" class="settings hidden" role="dialog" aria-label="Settings">
       <div class="settings-title">Map style</div>
@@ -94,6 +109,7 @@
         </div>
       </div>
       <div id="card-place" class="card-place"></div>
+      <div id="card-by" class="card-by hidden"></div>
       <a id="card-link" class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer">Open repository ↗</a>
       <button id="card-remove" class="btn btn-ghost btn-block btn-small hidden">Remove from this browser</button>
     </aside>
@@ -129,6 +145,14 @@
         <button class="card-close" id="modal-close" aria-label="Close">×</button>
         <h2 id="modal-title">Put your project on the map</h2>
 
+        <div id="signin-step" class="signin-step hidden">
+          <p>Sign in with GitHub to add your project. Your GitHub username is shown on the pin, and if your username owns the repository it gets an <strong>Owner verified</strong> mark.</p>
+          <button id="signin-go" class="btn btn-primary btn-block btn-github"><svg viewBox="0 0 24 24" aria-hidden="true" class="gh"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg><span>Sign in with GitHub</span></button>
+          <p class="fineprint">We only read your public GitHub profile. Callisto never gets access to your code.</p>
+        </div>
+
+        <div id="add-form">
+
         <label class="label" for="repo-input">1 · Link to your project</label>
         <div class="row">
           <input id="repo-input" class="input" placeholder="github.com/owner/repo  ·  gitlab.com/…  ·  any URL" autocomplete="off" />
@@ -151,7 +175,8 @@
         <p id="loc-status" class="status">Location is rounded to about 10&nbsp;km. Your exact position is never stored.</p>
 
         <button id="submit" class="btn btn-primary btn-block" disabled>Light it up ✦</button>
-        <p class="fineprint">Preview build: projects you add are saved in this browser only.</p>
+        <p id="add-fineprint" class="fineprint">Preview build: projects you add are saved in this browser only.</p>
+        </div>
       </div>
     </div>
 

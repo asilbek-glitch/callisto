@@ -24,12 +24,15 @@ npm run dev
 - Credibility: each project's glow size, brightness and light beam grow with its GitHub/GitLab stars and its shines (likes), on a log scale. Tiers: New, Rising, Notable, Landmark. Landmarks get a gold ring, and the top 12 projects get a name tag.
 - "Add your project": paste a GitHub or GitLab link (details fetched from their public APIs) or any other URL (name and description typed by hand). Then use the browser's location or click on the globe. Coordinates are rounded to about 10 km.
 
-## Known limits of v1
+## Shared map (Supabase)
 
-- **Projects are stored in the visitor's browser only (localStorage).** Other people can't see them yet. A shared backend is the next step (see `src/store.js`).
-- No GitHub login: anyone could add anyone's repository, the app can't tell which projects belong to the same person, and locations can't be checked. Ownership checks need GitHub OAuth, which needs a backend.
-- Unauthenticated GitHub API calls are limited to 60 per hour per IP.
-- Shines are one per browser and stored locally, so they can't be trusted until there is a backend with login.
+With Supabase connected, everyone sees the same map: people sign in with GitHub to add projects (up to 10 each) and shine others' projects (once each, never their own). Stars are fetched by the server, and new pins appear live. Setup: [supabase/README.md](supabase/README.md). Without it, the app runs in browser-only mode.
+
+## Known limits
+
+- In browser-only mode (Supabase not connected), projects and shines are saved in that browser only.
+- Locations are self-reported: the app can't verify where someone really is.
+- Anyone signed in can add a repository they don't own; it is shown without the "Owner verified" mark.
 
 ## Credits
 

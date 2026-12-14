@@ -12,6 +12,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "d3-geo": "^3.1.2",
     "three": "^0.187.0",
     "topojson-client": "^3.1.0",

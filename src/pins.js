@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { weightOf, tierOf, scoreOf } from './credibility.js';
 
 const R = 1;
-const CLUSTER_PX = 26; // pins closer than this on screen are grouped
+export const CLUSTER_PX = 26; // pins closer than this on screen are grouped
 const TOP_LABELS = 12;
 
 const pointVertex = /* glsl */ `

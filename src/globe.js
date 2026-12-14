@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { createPinLayer } from './pins.js';
+import { createPinLayer, CLUSTER_PX } from './pins.js';
 
 export const R = 1; // globe radius in scene units
 const DEG = Math.PI / 180;
@@ -157,7 +157,7 @@ export function createGlobe(container, { onReady } = {}) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.enablePan = false;
-  controls.minDistance = 1.35;
+  controls.minDistance = 1.2;
   controls.maxDistance = 6;
   controls.rotateSpeed = 0.45;
   controls.zoomSpeed = 0.6;
@@ -372,16 +372,18 @@ export function createGlobe(container, { onReady } = {}) {
     if (!pin) return listeners.click(null);
     if (pin.members.length === 1) return listeners.click(pin.project);
 
-    // a group: zoom in if that will separate the pins, otherwise list them
+    // a group: zoom in only if that can actually separate the pins, otherwise list them
     const dirs = pin.members.map((m) => m.base.clone().normalize());
-    const spread = Math.max(...dirs.map((d) => d.angleTo(dirs[0])));
+    const c = dirs.reduce((a, d) => a.add(d), new THREE.Vector3()).normalize();
+    const spread = Math.max(...dirs.map((d) => d.angleTo(c))) * 2; // width of the group, in radians
     const dist = camera.position.length();
-    if (spread > 0.003 && dist > controls.minDistance + 0.08) {
-      const c = dirs.reduce((a, d) => a.add(d), new THREE.Vector3()).normalize();
+    const pxPerUnit = container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    const widestAtMaxZoom = (spread * pxPerUnit) / (controls.minDistance - R); // pixels, fully zoomed in
+    const canSplit = widestAtMaxZoom > 4 * CLUSTER_PX && dist > controls.minDistance + 0.05;
+    if (canSplit) {
       const { lat, lng } = vecToLatLng(c);
       // zoom until the group fills about a third of the screen, so its pins separate
-      const pxPerRad = container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-      const want = R + (spread * pxPerRad) / (0.33 * container.clientHeight);
+      const want = R + (spread * pxPerUnit) / (0.33 * container.clientHeight);
       flyTo(lat, lng, THREE.MathUtils.clamp(want, controls.minDistance, R + (dist - R) * 0.7));
     } else {
       listeners.click(null, pin.members.map((m) => m.project));

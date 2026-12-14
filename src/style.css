@@ -188,3 +188,25 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .group-tier[data-tier='landmark'] { color: #ffd36b; }
 .linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .stats em { font-style: normal; }
+
+/* account */
+.btn .gh { fill: currentColor; stroke: none; }
+.btn-account { gap: 8px; }
+.account-avatar { width: 24px; height: 24px; border-radius: 50%; margin: -4px 0; }
+.btn-account.signed-in .gh { display: none; }
+.account-menu { width: 240px; }
+.account-who { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.account-who strong { color: var(--text); }
+.btn-github { gap: 10px; }
+.signin-step p { color: #c5cee8; font-size: 14px; line-height: 1.55; margin: 0 0 14px; }
+.card-by { color: var(--muted); font-size: 13px; margin: -2px 0 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.verified { color: var(--ok); font-weight: 600; }
+.toast { position: fixed; z-index: 45; left: 50%; top: 84px; transform: translateX(-50%); max-width: min(520px, calc(100vw - 28px)); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center; padding: 10px 16px; border-radius: 14px; background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(16px); font-size: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); animation: rise 0.2s ease-out; }
+.toast.err { border-color: rgba(255, 138, 138, 0.45); }
+#toast-actions { display: flex; gap: 8px; }
+@media (max-width: 640px) {
+  .btn-account { width: 44px; height: 44px; padding: 0; }
+  .btn-account .btn-label { display: none; }
+  .account-avatar { width: 30px; height: 30px; margin: 0; }
+  .toast { top: 70px; }
+}

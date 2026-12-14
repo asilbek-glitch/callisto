@@ -3,6 +3,7 @@
 // Two signals, both from people rather than from the person who posted it:
 //  - stars on GitHub / GitLab (an existing, public signal that is hard to fake in bulk)
 //  - shines: likes given inside this app
+//  - a small bonus when the person who added it owns the repository
 // Both use a logarithm, so going from 0 to 10 matters as much as 100 to 1,000.
 // A brand-new project with no stars and no shines stays small and dim.
 
@@ -16,7 +17,9 @@ export const TIERS = [
 export function scoreOf(p) {
   const stars = Math.max(0, Number(p.stars) || 0);
   const likes = Math.max(0, Number(p.likes) || 0);
-  return Math.log10(1 + stars) + 1.5 * Math.log10(1 + likes);
+  // a small bonus when the person who added it owns the repository on GitHub
+  const verified = p.ownerVerified ? 0.4 : 0;
+  return Math.log10(1 + stars) + 1.5 * Math.log10(1 + likes) + verified;
 }
 
 export function tierOf(p) {

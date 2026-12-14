@@ -1,5 +1,5 @@
 import { createGlobe, colorFor } from './globe.js';
-import { loadProjects, addProject, removeProject, updateProject, hasLiked, toggleLike } from './store.js';
+import { createBackend } from './backend.js';
 import { tierOf, scoreOf } from './credibility.js';
 import { loadCountries, paintPolitical, paintLines, makeLocator } from './countries.js';
 import { parseLink, fetchProject } from './sources.js';
@@ -7,7 +7,8 @@ import { parseLink, fetchProject } from './sources.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-let projects = loadProjects();
+let projects = [];
+let data = null; // the data layer: shared (Supabase) or this browser only
 
 const globe = createGlobe($('scene'), {
   onReady: () => {
@@ -15,9 +16,145 @@ const globe = createGlobe($('scene'), {
     ensureCountries().catch(() => {}); // fetch country data quietly once the globe is up
   },
 });
-projects.forEach((p) => globe.addPin(p));
-updateStats();
-refreshStars();
+boot();
+
+async function boot() {
+  data = await createBackend();
+  try {
+    projects = await data.list();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+  projects.forEach((p) => globe.addPin(p));
+  updateStats();
+  $('add-fineprint').textContent =
+    data.mode === 'cloud'
+      ? 'Your GitHub username is shown on the pin. Stars are checked by the server within a few minutes.'
+      : 'Preview build: projects you add are saved in this browser only.';
+  if (data.refreshStarsLocally) refreshStars();
+  setupAccount();
+  data.subscribe(onLiveChange);
+  // returning from GitHub sign-in: carry on with what the person was doing
+  const intent = sessionStorage.getItem('callisto.intent');
+  sessionStorage.removeItem('callisto.intent');
+  if (intent === 'add' && data.user) $('btn-add').click();
+  offerLeftovers();
+}
+
+// ---------- live updates from everyone ----------
+function onLiveChange(ev) {
+  if (ev.type === 'delete') {
+    if (!projects.some((p) => p.id === ev.id)) return;
+    projects = projects.filter((p) => p.id !== ev.id);
+    globe.removePin(ev.id);
+    if (current?.id === ev.id) closeCard();
+    return updateStats();
+  }
+  const existing = projects.find((p) => p.id === ev.project.id);
+  if (existing) return replaceProject({ ...existing, ...ev.project, starsPending: false });
+  projects.push(ev.project);
+  globe.addPin(ev.project);
+  updateStats();
+}
+
+// ---------- account ----------
+function setupAccount() {
+  if (data.mode !== 'cloud') return;
+  $('btn-account').classList.remove('hidden');
+  renderAccount(data.user);
+  data.onAuth((u) => {
+    renderAccount(u);
+    if (current) openCard(current, false);
+    if (u) offerLeftovers();
+  });
+}
+
+function renderAccount(u) {
+  const btn = $('btn-account');
+  btn.classList.toggle('signed-in', Boolean(u));
+  $('account-avatar').classList.toggle('hidden', !u?.avatar);
+  if (u?.avatar) $('account-avatar').src = u.avatar;
+  $('account-label').textContent = u ? `@${u.login}` : 'Sign in';
+  btn.setAttribute('aria-label', u ? `Account: @${u.login}` : 'Sign in with GitHub');
+  $('account-login').textContent = u ? `@${u.login}` : '';
+}
+
+async function signIn(intent) {
+  if (intent) sessionStorage.setItem('callisto.intent', intent);
+  try {
+    await data.signIn(); // leaves the page for GitHub and comes back signed in
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+$('btn-account').onclick = (e) => {
+  e.stopPropagation();
+  if (!data?.user) return signIn();
+  const open = $('account-menu').classList.toggle('hidden') === false;
+  $('btn-account').setAttribute('aria-expanded', String(open));
+};
+$('btn-signout').onclick = async () => {
+  $('account-menu').classList.add('hidden');
+  await data.signOut();
+  toast('Signed out.');
+};
+$('signin-go').onclick = () => signIn('add');
+
+// projects saved in this browser before the shared map existed
+function offerLeftovers() {
+  if (data.mode !== 'cloud' || !data.user) return;
+  const left = data.localLeftovers().filter((p) => !projects.some((q) => sameLink(q.url) === sameLink(p.url)));
+  if (!left.length) return;
+  toast(`${left.length} project${left.length === 1 ? ' is' : 's are'} saved only in this browser.`, '', [
+    {
+      label: 'Put on the shared map',
+      primary: true,
+      onClick: async () => {
+        let ok = 0;
+        let lastError = '';
+        for (const p of left) {
+          try {
+            const added = await data.add(p);
+            data.forgetLocal(p.id);
+            if (!projects.some((q) => q.id === added.id)) {
+              projects.push(added);
+              globe.addPin(added);
+            }
+            ok++;
+          } catch (err) {
+            lastError = err.message;
+            if (/already on the map/.test(lastError)) data.forgetLocal(p.id);
+          }
+        }
+        updateStats();
+        toast(ok ? `${ok} added to the shared map.${lastError ? ' Some could not be added: ' + lastError : ''}` : lastError, ok ? '' : 'err');
+      },
+    },
+    { label: 'Not now' },
+  ], 0);
+}
+
+// ---------- small messages ----------
+let toastTimer = null;
+function toast(text, kind = '', actions = [], ms = 4500) {
+  clearTimeout(toastTimer);
+  $('toast').className = `toast ${kind}`;
+  $('toast-text').textContent = text;
+  const box = $('toast-actions');
+  box.innerHTML = '';
+  for (const a of actions) {
+    const b = document.createElement('button');
+    b.className = `btn btn-small ${a.primary ? 'btn-primary' : 'btn-ghost'}`;
+    b.textContent = a.label;
+    b.onclick = () => {
+      $('toast').classList.add('hidden');
+      a.onClick?.();
+    };
+    box.appendChild(b);
+  }
+  if (ms) toastTimer = setTimeout(() => $('toast').classList.add('hidden'), ms);
+}
 
 // ---------- hover tooltip ----------
 const tooltip = $('tooltip');
@@ -92,13 +229,20 @@ function openCard(p, fly = true) {
   const link = $('card-link');
   link.href = p.url;
   link.textContent = p.source === 'github' ? 'Open on GitHub ↗' : p.source === 'gitlab' ? 'Open on GitLab ↗' : 'Open project ↗';
-  $('card-remove').classList.remove('hidden');
+  const by = $('card-by');
+  by.classList.toggle('hidden', !p.addedBy);
+  by.innerHTML = p.addedBy
+    ? `Added by <strong>@${esc(p.addedBy)}</strong>${p.ownerVerified ? ' <span class="verified" title="The person who added it owns this repository on GitHub">✓ Owner verified</span>' : ''}`
+    : '';
+  const canRemove = data?.canRemove(p);
+  $('card-remove').classList.toggle('hidden', !canRemove);
+  $('card-remove').textContent = data?.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser';
   $('card').classList.remove('hidden');
   document.body.classList.add('sheet-open');
 }
 
 function renderTrust(p) {
-  const liked = hasLiked(p.id);
+  const liked = data ? data.hasShined(p.id) : false;
   const btn = $('card-shine');
   btn.classList.toggle('on', liked);
   btn.setAttribute('aria-pressed', String(liked));
@@ -110,15 +254,28 @@ function renderTrust(p) {
   $('card-tier-note').textContent = tier.note;
 }
 
-$('card-shine').onclick = () => {
-  if (!current) return;
-  const { liked, likes } = toggleLike(current.id);
-  replaceProject({ ...current, likes });
-  const btn = $('card-shine');
-  if (liked) {
-    btn.classList.remove('burst');
-    void btn.offsetWidth; // restart the animation
-    btn.classList.add('burst');
+let shining = false;
+$('card-shine').onclick = async () => {
+  if (!current || shining) return;
+  if (data.mode === 'cloud' && !data.user) {
+    return toast('Sign in with GitHub to shine projects. One shine per person keeps it fair.', '', [
+      { label: 'Sign in', primary: true, onClick: () => signIn() },
+    ]);
+  }
+  shining = true;
+  try {
+    const { liked, likes } = await data.toggleShine(current);
+    replaceProject({ ...current, likes });
+    const btn = $('card-shine');
+    if (liked) {
+      btn.classList.remove('burst');
+      void btn.offsetWidth; // restart the animation
+      btn.classList.add('burst');
+    }
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    shining = false;
   }
 };
 
@@ -144,7 +301,7 @@ async function refreshStars() {
     try {
       const info = await fetchProject(link);
       const changes = { stars: info.stars, description: info.description || p.description, language: info.language || p.language, checkedAt: new Date().toISOString() };
-      updateProject(p.id, changes);
+      data.updateLocal?.(p.id, changes);
       replaceProject({ ...projects.find((x) => x.id === p.id), ...changes });
     } catch {
       break; // offline, blocked or rate-limited: try again next visit
@@ -218,6 +375,7 @@ $('btn-settings').onclick = (e) => {
   $('btn-settings').setAttribute('aria-expanded', String(open));
 };
 document.addEventListener('click', (e) => {
+  if (!$('account-menu').contains(e.target) && !$('btn-account').contains(e.target)) $('account-menu').classList.add('hidden');
   if (!$('settings').contains(e.target) && e.target !== $('btn-settings')) {
     $('settings').classList.add('hidden');
     $('btn-settings').setAttribute('aria-expanded', 'false');
@@ -235,12 +393,26 @@ function closeCard() {
 $('card-close').onclick = closeCard;
 $('card-remove').onclick = () => {
   if (!current) return;
-  removeProject(current.id);
-  globe.removePin(current.id);
-  projects = projects.filter((p) => p.id !== current.id);
-  updateStats();
-  closeCard();
+  const target = current;
+  if (data.mode !== 'cloud') return removeProject(target);
+  // ask inside the page: browser confirm dialogs are blocked in some places
+  toast(`Remove “${target.name}” from the map for everyone?`, '', [
+    { label: 'Remove', primary: true, onClick: () => removeProject(target) },
+    { label: 'Cancel' },
+  ], 0);
 };
+
+async function removeProject(target) {
+  try {
+    await data.remove(target.id);
+  } catch (err) {
+    return toast(err.message, 'err');
+  }
+  globe.removePin(target.id);
+  projects = projects.filter((p) => p.id !== target.id);
+  updateStats();
+  if (current?.id === target.id) closeCard();
+}
 
 $('btn-random').onclick = () => {
   if (!projects.length) return;
@@ -251,6 +423,7 @@ $('btn-random').onclick = () => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('settings').classList.contains('hidden')) return $('settings').classList.add('hidden');
+  if (!$('account-menu').classList.contains('hidden')) return $('account-menu').classList.add('hidden');
   if (picking) return stopPicking(false);
   if (!$('modal').classList.contains('hidden')) return closeModal();
   closeCard();
@@ -277,9 +450,13 @@ let picking = false;
 
 $('empty-add').onclick = () => $('btn-add').click();
 $('btn-add').onclick = () => {
+  if (!data) return;
   closeCard();
+  const needsSignIn = data.mode === 'cloud' && !data.user;
+  $('signin-step').classList.toggle('hidden', !needsSignIn);
+  $('add-form').classList.toggle('hidden', needsSignIn);
   $('modal').classList.remove('hidden');
-  setTimeout(() => $('repo-input').focus(), 50);
+  setTimeout(() => (needsSignIn ? $('signin-go') : $('repo-input')).focus(), 50);
 };
 $('modal-close').onclick = closeModal;
 $('modal').addEventListener('click', (e) => e.target === $('modal') && closeModal());
@@ -441,7 +618,7 @@ function refreshSubmit() {
   $('submit').disabled = !(hasInfo && draft.lat !== null);
 }
 
-$('submit').onclick = () => {
+$('submit').onclick = async () => {
   const info = draft.info || {
     source: 'other',
     repo: '',
@@ -453,9 +630,23 @@ $('submit').onclick = () => {
     stars: null,
     url: draft.link.url,
   };
-  const project = addProject({ ...info, lat: draft.lat, lng: draft.lng });
-  projects.push(project);
-  globe.addPin(project);
+  $('submit').disabled = true;
+  $('submit').textContent = 'Lighting up…';
+  let project;
+  try {
+    project = await data.add({ ...info, lat: draft.lat, lng: draft.lng });
+  } catch (err) {
+    status('loc-status', err.message, 'err');
+    return;
+  } finally {
+    $('submit').textContent = 'Light it up ✦';
+    refreshSubmit();
+  }
+  // a live update may already have added it
+  if (!projects.some((p) => p.id === project.id)) {
+    projects.push(project);
+    globe.addPin(project);
+  }
   updateStats();
   closeModal();
   resetDraft();
