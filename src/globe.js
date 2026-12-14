@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { weightOf, tierOf, scoreOf } from './credibility.js';
+import { createPinLayer } from './pins.js';
 
 export const R = 1; // globe radius in scene units
 const DEG = Math.PI / 180;
@@ -40,23 +40,6 @@ export function colorFor(project) {
   let h = 0;
   for (const ch of project.repo || project.name || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `hsl(${h % 360}, 90%, 68%)`;
-}
-
-function glowTexture() {
-  const s = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.12, 'rgba(255,255,255,0.9)');
-  grd.addColorStop(0.3, 'rgba(255,255,255,0.35)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, s, s);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 function ringTexture() {
@@ -251,14 +234,8 @@ export function createGlobe(container, { onReady } = {}) {
   scene.add(atmo);
 
   // ---------- project pins ----------
-  const glowTex = glowTexture();
   const ringTex = ringTexture();
-  const pins = new THREE.Group();
-  scene.add(pins);
-  const pinById = new Map();
-  const labelLayer = document.createElement('div');
-  labelLayer.className = 'pin-labels';
-  document.body.appendChild(labelLayer);
+  const layer = createPinLayer({ scene, camera, renderer, container, ringTex, latLngToVec, colorFor });
   const tmp = new THREE.Vector3();
 
   // ---------- country names ----------
@@ -316,78 +293,6 @@ export function createGlobe(container, { onReady } = {}) {
     }
   }
 
-  function makePin(project) {
-    const color = new THREE.Color(colorFor(project));
-    const pos = latLngToVec(project.lat, project.lng, R * 1.012);
-
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.85 }));
-    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: color.clone().lerp(new THREE.Color('#ffffff'), 0.6), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-    halo.position.copy(pos);
-    core.position.copy(pos);
-
-    // soft light column rising from the surface
-    const beamGeo = new THREE.CylinderGeometry(0.0016, 0.004, 0.09, 8, 1, true);
-    beamGeo.translate(0, 0.045, 0);
-    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
-    beam.position.copy(latLngToVec(project.lat, project.lng, R));
-    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
-
-    // gold halo ring lying on the ground, only for Landmark projects
-    const crown = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ map: ringTex, color: new THREE.Color('#ffd36b'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-    );
-    crown.position.copy(latLngToVec(project.lat, project.lng, R * 1.003));
-    crown.lookAt(latLngToVec(project.lat, project.lng, R * 2));
-
-    const label = document.createElement('div');
-    label.className = 'pin-label';
-    labelLayer.appendChild(label);
-
-    const pin = { project, halo, core, beam, crown, label, phase: Math.random() * Math.PI * 2, born: performance.now(), hover: 0, anchor: pos };
-    halo.userData.pin = pin;
-    core.userData.pin = pin;
-    pins.add(halo, core, beam, crown);
-    pinById.set(project.id, pin);
-    refreshPin(pin);
-    return pin;
-  }
-
-  function refreshPin(pin) {
-    pin.weight = weightOf(pin.project);
-    pin.tier = tierOf(pin.project).id;
-    pin.crown.visible = pin.tier === 'landmark';
-    pin.label.textContent = pin.project.name;
-    pin.label.classList.toggle('landmark', pin.tier === 'landmark');
-    rankLabels();
-  }
-
-  // only the most credible projects get a name tag, so the map stays calm
-  let labelled = new Set();
-  function rankLabels() {
-    const top = [...pinById.values()]
-      .filter((p) => p.tier === 'notable' || p.tier === 'landmark')
-      .sort((a, b) => scoreOf(b.project) - scoreOf(a.project))
-      .slice(0, 12);
-    labelled = new Set(top);
-  }
-
-  function updatePin(project) {
-    const pin = pinById.get(project.id);
-    if (!pin) return;
-    pin.project = project;
-    refreshPin(pin);
-  }
-
-  function removePin(id) {
-    const pin = pinById.get(id);
-    if (!pin) return;
-    pins.remove(pin.halo, pin.core, pin.beam, pin.crown);
-    pin.label.remove();
-    pinById.delete(id);
-    rankLabels();
-  }
-
   // selection ring
   const ring = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
@@ -398,7 +303,7 @@ export function createGlobe(container, { onReady } = {}) {
   let selected = null;
 
   function select(id) {
-    selected = id ? pinById.get(id) : null;
+    selected = id ? layer.get(id) || null : null;
     ring.visible = !!selected;
     if (selected) {
       const { lat, lng } = selected.project;
@@ -415,6 +320,8 @@ export function createGlobe(container, { onReady } = {}) {
     const toDir = latLngToVec(lat, lng).normalize();
     flight = { fromDir, toDir, fromDist: camera.position.length(), toDist: distance, t0: performance.now(), dur: 1400 };
     controls.autoRotate = false;
+    hovered = null;
+    listeners.hover(null); // the pointer no longer points at what it hovered
   }
 
   // ---------- pointer picking ----------
@@ -431,24 +338,22 @@ export function createGlobe(container, { onReady } = {}) {
     raycaster.setFromCamera(mouse, camera);
   }
 
-  function pickPin() {
-    const earthHit = raycaster.intersectObject(earth)[0];
-    const hits = raycaster.intersectObjects(pins.children.filter((o) => o.isSprite && o.userData.pin.core === o));
-    for (const h of hits) {
-      // ignore pins hidden behind the planet
-      if (!earthHit || h.distance < earthHit.distance + 0.02) return h.object.userData.pin;
-    }
-    return null;
+  function pointerXY(e) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
   }
 
   renderer.domElement.addEventListener('pointermove', (e) => {
-    updateMouse(e);
-    const pin = listeners.globeClick ? null : pickPin();
+    const pin = listeners.globeClick ? null : layer.pick(...pointerXY(e));
     if (pin !== hovered) {
       hovered = pin;
       renderer.domElement.style.cursor = listeners.globeClick ? 'crosshair' : pin ? 'pointer' : 'grab';
     }
-    listeners.hover(pin && pin.project, e);
+    listeners.hover(pin ? pin.project : null, e, pin ? pin.members.length : 0);
+  });
+  renderer.domElement.addEventListener('pointerleave', () => {
+    hovered = null;
+    listeners.hover(null);
   });
   renderer.domElement.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY };
@@ -457,17 +362,33 @@ export function createGlobe(container, { onReady } = {}) {
   });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return; // it was a drag
-    updateMouse(e);
     if (listeners.globeClick) {
+      updateMouse(e);
       const hit = raycaster.intersectObject(earth)[0];
       if (hit) listeners.globeClick(vecToLatLng(hit.point));
       return;
     }
-    listeners.click(pickPin()?.project || null);
+    const pin = layer.pick(...pointerXY(e));
+    if (!pin) return listeners.click(null);
+    if (pin.members.length === 1) return listeners.click(pin.project);
+
+    // a group: zoom in if that will separate the pins, otherwise list them
+    const dirs = pin.members.map((m) => m.base.clone().normalize());
+    const spread = Math.max(...dirs.map((d) => d.angleTo(dirs[0])));
+    const dist = camera.position.length();
+    if (spread > 0.003 && dist > controls.minDistance + 0.08) {
+      const c = dirs.reduce((a, d) => a.add(d), new THREE.Vector3()).normalize();
+      const { lat, lng } = vecToLatLng(c);
+      // zoom until the group fills about a third of the screen, so its pins separate
+      const pxPerRad = container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+      const want = R + (spread * pxPerRad) / (0.33 * container.clientHeight);
+      flyTo(lat, lng, THREE.MathUtils.clamp(want, controls.minDistance, R + (dist - R) * 0.7));
+    } else {
+      listeners.click(null, pin.members.map((m) => m.project));
+    }
   });
   renderer.domElement.style.cursor = 'grab';
 
-  // core sprites need a size for raycasting; keep them a fixed on-screen size
   function onResize() {
     camera.aspect = container.clientWidth / container.clientHeight;
     camera.updateProjectionMatrix();
@@ -503,36 +424,8 @@ export function createGlobe(container, { onReady } = {}) {
     }
 
     // scale pins with zoom so they stay a similar size on screen
-    const zoom = THREE.MathUtils.clamp((camera.position.length() - R) / 2.4, 0.15, 1.2);
-    for (const pin of pinById.values()) {
-      const birth = Math.min(1, (now - pin.born) / 900);
-      const pop = birth < 1 ? 1 + 2.5 * Math.sin(Math.PI * birth) : 1;
-      const isSel = selected === pin;
-      const isHov = hovered === pin;
-      pin.hover += ((isHov || isSel ? 1 : 0) - pin.hover) * 0.15;
-      const pulse = 1 + 0.25 * Math.sin(t * 2.2 + pin.phase);
-      const w = pin.weight; // 0 = brand new, 1 = very well known
-      const s = 0.11 * zoom * (0.5 + 1.3 * w) * pulse * pop * (1 + pin.hover * 0.6);
-      pin.halo.scale.setScalar(s);
-      pin.halo.material.opacity = 0.4 + 0.6 * w + 0.3 * pin.hover;
-      pin.core.scale.setScalar(0.032 * zoom * (0.65 + 0.9 * w) * (1 + pin.hover * 0.5));
-      pin.beam.scale.set(1 + w, zoom * (0.4 + 2.2 * w) * (0.7 + 0.3 * pulse) * (1 + pin.hover), 1 + w);
-      pin.beam.material.opacity = 0.3 + 0.5 * w;
-      if (pin.crown.visible) {
-        pin.crown.scale.setScalar(0.07 * zoom * (1 + 0.08 * Math.sin(t * 1.5 + pin.phase)));
-        pin.crown.material.opacity = 0.55 + 0.25 * Math.sin(t * 1.5 + pin.phase);
-      }
-
-      // name tags for the top projects, hidden when on the far side
-      const show = labelled.has(pin) && pin.anchor.clone().normalize().dot(tmp.copy(camera.position).normalize()) > 0.25;
-      pin.label.style.display = show ? '' : 'none';
-      if (show) {
-        tmp.copy(pin.anchor).project(camera);
-        const x = (tmp.x * 0.5 + 0.5) * container.clientWidth;
-        const y = (-tmp.y * 0.5 + 0.5) * container.clientHeight;
-        pin.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-      }
-    }
+    const zoom = THREE.MathUtils.clamp((camera.position.length() - R) / 2.4, 0.05, 1.2);
+    layer.tick({ zoom, hovered, selected });
     if (ring.visible) {
       const k = (t * 0.8) % 1;
       ring.scale.setScalar((0.02 + k * 0.12) * zoom * 1.5);
@@ -544,9 +437,12 @@ export function createGlobe(container, { onReady } = {}) {
   });
 
   return {
-    addPin: makePin,
-    updatePin,
-    removePin,
+    addPin: (p) => layer.add(p),
+    updatePin: (p) => layer.update(p),
+    removePin: (id) => {
+      if (selected && selected.id === id) select(null);
+      layer.remove(id);
+    },
     select,
     flyTo,
     onHover: (fn) => (listeners.hover = fn),

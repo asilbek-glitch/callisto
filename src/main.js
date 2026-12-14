@@ -1,6 +1,6 @@
 import { createGlobe, colorFor } from './globe.js';
 import { loadProjects, addProject, removeProject, updateProject, hasLiked, toggleLike } from './store.js';
-import { tierOf } from './credibility.js';
+import { tierOf, scoreOf } from './credibility.js';
 import { loadCountries, paintPolitical, paintLines, makeLocator } from './countries.js';
 import { parseLink, fetchProject } from './sources.js';
 
@@ -21,9 +21,12 @@ refreshStars();
 
 // ---------- hover tooltip ----------
 const tooltip = $('tooltip');
-globe.onHover((p, e) => {
+globe.onHover((p, e, count = 1) => {
   if (!p) return tooltip.classList.add('hidden');
-  tooltip.innerHTML = `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.repo || p.name)}`;
+  tooltip.innerHTML =
+    count > 1
+      ? `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.name)} <span class="tooltip-more">+${count - 1} more here</span>`
+      : `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.repo || p.name)}`;
   tooltip.style.left = `${e.clientX + 14}px`;
   tooltip.style.top = `${e.clientY + 14}px`;
   tooltip.classList.remove('hidden');
@@ -31,9 +34,38 @@ globe.onHover((p, e) => {
 
 // ---------- project card ----------
 let current = null;
-globe.onClick((p) => (p ? openCard(p) : closeCard()));
+globe.onClick((p, group) => {
+  tooltip.classList.add('hidden');
+  if (group) return openGroup(group);
+  p ? openCard(p) : closeCard();
+});
+
+// several projects in one place: list them, most credible first
+function openGroup(list) {
+  closeCard();
+  const sorted = [...list].sort((a, b) => scoreOf(b) - scoreOf(a));
+  const where = locate ? locate(sorted[0].lat, sorted[0].lng)?.label : null;
+  $('group-title').textContent = `${sorted.length} projects here`;
+  $('group-sub').textContent = where ? `Near ${where}` : formatCoords(sorted[0].lat, sorted[0].lng);
+  $('group-list').innerHTML = sorted
+    .map(
+      (p, i) => `<li><button class="group-item" data-i="${i}">
+        <span class="dot" style="background:${colorFor(p)}"></span>
+        <span class="group-name">${esc(p.name)}<span class="group-owner">${esc(p.owner || hostOf(p.url))}</span></span>
+        <span class="group-tier" data-tier="${tierOf(p).id}">${tierOf(p).name}</span>
+      </button></li>`
+    )
+    .join('');
+  $('group-list').querySelectorAll('.group-item').forEach((b) => (b.onclick = () => openCard(sorted[Number(b.dataset.i)], false)));
+  $('group').classList.remove('hidden');
+}
+function closeGroup() {
+  $('group').classList.add('hidden');
+}
+$('group-close').onclick = closeGroup;
 
 function openCard(p, fly = true) {
+  closeGroup();
   current = p;
   globe.select(p.id);
   if (fly) globe.flyTo(p.lat, p.lng);
@@ -218,12 +250,17 @@ document.addEventListener('keydown', (e) => {
   if (picking) return stopPicking(false);
   if (!$('modal').classList.contains('hidden')) return closeModal();
   closeCard();
+  closeGroup();
 });
 
 function updateStats() {
   $('stat-count').textContent = projects.length;
   $('stat-langs').textContent = new Set(projects.map((p) => p.language).filter(Boolean)).size;
   $('stat-landmarks').textContent = projects.filter((p) => tierOf(p).id === 'landmark').length;
+  const plural = (id, one, many) => ($(id + '-l').textContent = Number($(id).textContent) === 1 ? one : many);
+  plural('stat-count', 'project', 'projects');
+  plural('stat-langs', 'language', 'languages');
+  plural('stat-landmarks', 'landmark', 'landmarks');
   $('empty').classList.toggle('hidden', projects.length > 0);
   $('btn-random').disabled = projects.length === 0;
 }
@@ -266,6 +303,11 @@ $('repo-fetch').onclick = async () => {
   $('preview').classList.add('hidden');
   $('manual').classList.add('hidden');
   if (!link) return status('repo-status', 'That does not look like a link.', 'err');
+  const dup = findExisting(link.url);
+  if (dup) {
+    refreshSubmit();
+    return showDuplicate(dup);
+  }
 
   if (link.kind === 'other') {
     status('repo-status', `Not GitHub or GitLab, so add a name and description for ${link.host}.`);
@@ -278,6 +320,12 @@ $('repo-fetch').onclick = async () => {
   $('repo-fetch').disabled = true;
   try {
     draft.info = await fetchProject(link);
+    // the API may return the canonical name (e.g. a renamed repo), so check again
+    const dupAfter = findExisting(draft.info.url);
+    if (dupAfter) {
+      draft.info = null;
+      return showDuplicate(dupAfter);
+    }
     status('repo-status', 'Found it.', 'ok');
     renderPreview(draft.info);
   } catch (err) {
@@ -353,7 +401,36 @@ function stopPicking() {
   $('modal').classList.remove('hidden');
 }
 
+// one pin per project: compare links without case, "www.", trailing slashes or ".git"
+function sameLink(url) {
+  try {
+    const u = new URL(url);
+    return (u.hostname.replace(/^www\./, '') + u.pathname.replace(/\.git$/, '').replace(/\/+$/, '')).toLowerCase();
+  } catch {
+    return String(url).toLowerCase();
+  }
+}
+function findExisting(url) {
+  const key = sameLink(url);
+  return projects.find((p) => sameLink(p.url) === key) || null;
+}
+function showDuplicate(existing) {
+  const el = $('repo-status');
+  el.className = 'status err';
+  el.innerHTML = '';
+  el.append('This project is already on the map. ');
+  const btn = document.createElement('button');
+  btn.className = 'linklike';
+  btn.textContent = 'Show it';
+  btn.onclick = () => {
+    closeModal();
+    openCard(existing);
+  };
+  el.append(btn);
+}
+
 function refreshSubmit() {
+  if (draft.link && findExisting(draft.info?.url || draft.link.url)) return ($('submit').disabled = true);
   const hasInfo = draft.info || (draft.link?.kind === 'other' && $('manual-name').value.trim());
   $('submit').disabled = !(hasInfo && draft.lat !== null);
 }

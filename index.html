@@ -98,12 +98,19 @@
       <button id="empty-add" class="btn btn-primary">+ Add your project</button>
     </div>
 
+    <aside id="group" class="card hidden" aria-live="polite">
+      <button class="card-close" id="group-close" aria-label="Close">×</button>
+      <h2 id="group-title" class="card-name group-title"></h2>
+      <p id="group-sub" class="card-owner"></p>
+      <ul id="group-list" class="group-list"></ul>
+    </aside>
+
     <footer class="stats">
-      <span id="stat-count">0</span> projects glowing
+      <span id="stat-count">0</span> <em id="stat-count-l">projects</em> glowing
       <span class="sep">·</span>
-      <span id="stat-langs">0</span> languages
+      <span id="stat-langs">0</span> <em id="stat-langs-l">languages</em>
       <span class="sep">·</span>
-      <span id="stat-landmarks">0</span> landmarks
+      <span id="stat-landmarks">0</span> <em id="stat-landmarks-l">landmarks</em>
     </footer>
 
     <div id="pick-hint" class="pick-hint hidden">
