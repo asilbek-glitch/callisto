@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Terra — projects from around the world</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="scene"></div>
+
+    <div id="loader" class="loader">
+      <div class="loader-orb"></div>
+      <p>Lighting up the planet…</p>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">Terra</span>
+        <span class="brand-sub">projects from around the world</span>
+      </div>
+      <div class="actions">
+        <button id="btn-random" class="btn btn-ghost" title="Fly to a random project">Surprise me</button>
+        <button id="btn-add" class="btn btn-primary">+ Add your project</button>
+      </div>
+    </header>
+
+    <div id="tooltip" class="tooltip hidden"></div>
+
+    <aside id="card" class="card hidden" aria-live="polite">
+      <button class="card-close" id="card-close" aria-label="Close">×</button>
+      <div class="card-head">
+        <img id="card-avatar" class="avatar" alt="" />
+        <div>
+          <div id="card-owner" class="card-owner"></div>
+          <h2 id="card-name" class="card-name"></h2>
+        </div>
+      </div>
+      <p id="card-desc" class="card-desc"></p>
+      <div id="card-meta" class="card-meta"></div>
+      <div id="card-place" class="card-place"></div>
+      <a id="card-link" class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer">Open repository ↗</a>
+      <button id="card-remove" class="btn btn-ghost btn-block btn-small hidden">Remove from this browser</button>
+    </aside>
+
+    <footer class="stats">
+      <span id="stat-count">0</span> projects glowing
+      <span class="sep">·</span>
+      <span id="stat-langs">0</span> languages
+    </footer>
+
+    <div id="pick-hint" class="pick-hint hidden">
+      Click anywhere on the globe to place your project
+      <button id="pick-cancel" class="btn btn-ghost btn-small">Cancel</button>
+    </div>
+
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-box">
+        <button class="card-close" id="modal-close" aria-label="Close">×</button>
+        <h2 id="modal-title">Put your project on the map</h2>
+
+        <label class="label" for="repo-input">1 · Link to your project</label>
+        <div class="row">
+          <input id="repo-input" class="input" placeholder="github.com/owner/repo  ·  gitlab.com/…  ·  any URL" autocomplete="off" />
+          <button id="repo-fetch" class="btn btn-ghost">Fetch</button>
+        </div>
+        <p id="repo-status" class="status"></p>
+
+        <div id="manual" class="manual hidden">
+          <input id="manual-name" class="input" placeholder="Project name" maxlength="80" />
+          <textarea id="manual-desc" class="input" rows="2" placeholder="One-line description" maxlength="200"></textarea>
+        </div>
+
+        <div id="preview" class="preview hidden"></div>
+
+        <label class="label">2 · Where are you building it?</label>
+        <div class="row">
+          <button id="loc-geo" class="btn btn-ghost">Use my location</button>
+          <button id="loc-pick" class="btn btn-ghost">Pick on globe</button>
+        </div>
+        <p id="loc-status" class="status">Location is rounded to about 10&nbsp;km. Your exact position is never stored.</p>
+
+        <button id="submit" class="btn btn-primary btn-block" disabled>Light it up ✦</button>
+        <p class="fineprint">Preview build: projects you add are saved in this browser only.</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

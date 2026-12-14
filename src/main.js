@@ -1,0 +1,254 @@
+import { createGlobe, colorFor } from './globe.js';
+import { loadProjects, addProject, removeProject } from './store.js';
+import { parseLink, fetchProject } from './sources.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+let projects = loadProjects();
+
+const globe = createGlobe($('scene'), {
+  onReady: () => $('loader').classList.add('done'),
+});
+projects.forEach((p) => globe.addPin(p));
+updateStats();
+
+// ---------- hover tooltip ----------
+const tooltip = $('tooltip');
+globe.onHover((p, e) => {
+  if (!p) return tooltip.classList.add('hidden');
+  tooltip.innerHTML = `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.repo || p.name)}`;
+  tooltip.style.left = `${e.clientX + 14}px`;
+  tooltip.style.top = `${e.clientY + 14}px`;
+  tooltip.classList.remove('hidden');
+});
+
+// ---------- project card ----------
+let current = null;
+globe.onClick((p) => (p ? openCard(p) : closeCard()));
+
+function openCard(p, fly = true) {
+  current = p;
+  globe.select(p.id);
+  if (fly) globe.flyTo(p.lat, p.lng);
+
+  const avatar = $('card-avatar');
+  avatar.style.display = p.avatar ? '' : 'none';
+  if (p.avatar) avatar.src = p.avatar;
+  $('card-owner').textContent = p.owner || hostOf(p.url);
+  $('card-name').textContent = p.name;
+  $('card-desc').textContent = p.description || 'No description yet.';
+
+  const meta = [];
+  if (p.language) meta.push(`<span class="chip"><span class="dot" style="background:${colorFor(p)}"></span>${esc(p.language)}</span>`);
+  if (typeof p.stars === 'number') meta.push(`<span class="chip">★ ${p.stars.toLocaleString()}</span>`);
+  if (p.demo) meta.push(`<span class="chip chip-demo" title="Sample pin placed where this project started">Demo pin</span>`);
+  $('card-meta').innerHTML = meta.join('');
+
+  $('card-place').textContent = `📍 ${p.place || formatCoords(p.lat, p.lng)}`;
+
+  const link = $('card-link');
+  link.href = p.url;
+  link.textContent = p.source === 'github' ? 'Open on GitHub ↗' : p.source === 'gitlab' ? 'Open on GitLab ↗' : 'Open project ↗';
+  $('card-remove').classList.toggle('hidden', !!p.demo);
+  $('card').classList.remove('hidden');
+}
+
+function closeCard() {
+  current = null;
+  globe.select(null);
+  $('card').classList.add('hidden');
+}
+
+$('card-close').onclick = closeCard;
+$('card-remove').onclick = () => {
+  if (!current || current.demo) return;
+  removeProject(current.id);
+  globe.removePin(current.id);
+  projects = projects.filter((p) => p.id !== current.id);
+  updateStats();
+  closeCard();
+};
+
+$('btn-random').onclick = () => {
+  if (!projects.length) return;
+  const others = projects.filter((p) => p !== current);
+  openCard(others[Math.floor(Math.random() * others.length)] || projects[0]);
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (picking) return stopPicking(false);
+  if (!$('modal').classList.contains('hidden')) return closeModal();
+  closeCard();
+});
+
+function updateStats() {
+  $('stat-count').textContent = projects.length;
+  $('stat-langs').textContent = new Set(projects.map((p) => p.language).filter(Boolean)).size;
+}
+
+// ---------- add project ----------
+const draft = { info: null, link: null, lat: null, lng: null };
+let picking = false;
+
+$('btn-add').onclick = () => {
+  closeCard();
+  $('modal').classList.remove('hidden');
+  setTimeout(() => $('repo-input').focus(), 50);
+};
+$('modal-close').onclick = closeModal;
+$('modal').addEventListener('click', (e) => e.target === $('modal') && closeModal());
+
+function closeModal() {
+  $('modal').classList.add('hidden');
+}
+
+function status(id, text, kind = '') {
+  const el = $(id);
+  el.textContent = text;
+  el.className = `status ${kind}`;
+}
+
+$('repo-input').addEventListener('keydown', (e) => e.key === 'Enter' && $('repo-fetch').click());
+$('repo-input').addEventListener('input', () => {
+  draft.info = null;
+  $('preview').classList.add('hidden');
+  $('manual').classList.add('hidden');
+  refreshSubmit();
+});
+
+$('repo-fetch').onclick = async () => {
+  const link = parseLink($('repo-input').value);
+  draft.link = link;
+  draft.info = null;
+  $('preview').classList.add('hidden');
+  $('manual').classList.add('hidden');
+  if (!link) return status('repo-status', 'That does not look like a link.', 'err');
+
+  if (link.kind === 'other') {
+    status('repo-status', `Not GitHub or GitLab, so add a name and description for ${link.host}.`);
+    $('manual').classList.remove('hidden');
+    $('manual-name').focus();
+    return refreshSubmit();
+  }
+
+  status('repo-status', 'Fetching…');
+  $('repo-fetch').disabled = true;
+  try {
+    draft.info = await fetchProject(link);
+    status('repo-status', 'Found it.', 'ok');
+    renderPreview(draft.info);
+  } catch (err) {
+    status('repo-status', err.message || 'Could not reach the server.', 'err');
+  } finally {
+    $('repo-fetch').disabled = false;
+    refreshSubmit();
+  }
+};
+
+['manual-name', 'manual-desc'].forEach((id) => $(id).addEventListener('input', refreshSubmit));
+
+function renderPreview(p) {
+  $('preview').innerHTML = `
+    ${p.avatar ? `<img class="avatar" src="${esc(p.avatar)}" alt="" />` : ''}
+    <div>
+      <div class="card-owner">${esc(p.owner)}</div>
+      <div class="preview-name">${esc(p.name)}</div>
+      <div class="preview-desc">${esc(p.description || 'No description')}</div>
+      <div class="card-meta">
+        ${p.language ? `<span class="chip">${esc(p.language)}</span>` : ''}
+        <span class="chip">★ ${Number(p.stars).toLocaleString()}</span>
+      </div>
+    </div>`;
+  $('preview').classList.remove('hidden');
+}
+
+// rounding to 1 decimal ≈ 11 km: enough to place a glow, not enough to find a house
+const round1 = (x) => Math.round(x * 10) / 10;
+
+function setLocation(lat, lng, how) {
+  draft.lat = round1(lat);
+  draft.lng = round1(lng);
+  status('loc-status', `${how}: ${formatCoords(draft.lat, draft.lng)} (rounded to ~10 km)`, 'ok');
+  refreshSubmit();
+}
+
+$('loc-geo').onclick = () => {
+  if (!navigator.geolocation) return status('loc-status', 'Your browser does not share location. Use “Pick on globe”.', 'err');
+  status('loc-status', 'Asking your browser…');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => setLocation(pos.coords.latitude, pos.coords.longitude, 'Your location'),
+    () => status('loc-status', 'Location was blocked or unavailable. Use “Pick on globe”.', 'err'),
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
+  );
+};
+
+$('loc-pick').onclick = () => {
+  picking = true;
+  $('modal').classList.add('hidden');
+  $('pick-hint').classList.remove('hidden');
+  globe.setAutoRotate(false);
+  globe.setGlobeClick(({ lat, lng }) => {
+    setLocation(lat, lng, 'Picked');
+    stopPicking(true);
+  });
+};
+$('pick-cancel').onclick = () => stopPicking(false);
+
+function stopPicking() {
+  picking = false;
+  globe.setGlobeClick(null);
+  $('pick-hint').classList.add('hidden');
+  $('modal').classList.remove('hidden');
+}
+
+function refreshSubmit() {
+  const hasInfo = draft.info || (draft.link?.kind === 'other' && $('manual-name').value.trim());
+  $('submit').disabled = !(hasInfo && draft.lat !== null);
+}
+
+$('submit').onclick = () => {
+  const info = draft.info || {
+    source: 'other',
+    repo: '',
+    name: $('manual-name').value.trim(),
+    owner: '',
+    avatar: '',
+    description: $('manual-desc').value.trim(),
+    language: '',
+    stars: null,
+    url: draft.link.url,
+  };
+  const project = addProject({ ...info, lat: draft.lat, lng: draft.lng });
+  projects.push(project);
+  globe.addPin(project);
+  updateStats();
+  closeModal();
+  resetDraft();
+  openCard(project);
+};
+
+function resetDraft() {
+  Object.assign(draft, { info: null, link: null, lat: null, lng: null });
+  $('repo-input').value = '';
+  $('manual-name').value = '';
+  $('manual-desc').value = '';
+  $('preview').classList.add('hidden');
+  $('manual').classList.add('hidden');
+  status('repo-status', '');
+  status('loc-status', 'Location is rounded to about 10 km. Your exact position is never stored.');
+  refreshSubmit();
+}
+
+function formatCoords(lat, lng) {
+  return `${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(1)}° ${lng >= 0 ? 'E' : 'W'}`;
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
