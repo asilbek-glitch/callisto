@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Callisto — projects from around the world</title>
     <meta name="claude:search" content="An interactive 3D globe of planet Earth with a live day and night side, where projects people add glow as coloured pins at the place they were made. The more stars and shines (likes) a project earns, the bigger and brighter it glows. Click a glow to see the project, shine it, or open its repository, or add your own by pasting a link and picking a spot on the globe. Dark space background with glassy panels." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -31,8 +31,14 @@
         <button id="btn-settings" class="btn btn-ghost btn-icon" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg>
         </button>
-        <button id="btn-random" class="btn btn-ghost" title="Fly to a random project">Surprise me</button>
-        <button id="btn-add" class="btn btn-primary">+ Add your project</button>
+        <button id="btn-random" class="btn btn-ghost btn-random hidden" aria-label="Surprise me: fly to a random project" title="Fly to a random project">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          <span class="btn-label">Surprise me</span>
+        </button>
+        <button id="btn-add" class="btn btn-primary btn-add">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Add your project</span>
+        </button>
       </div>
     </header>
 

@@ -58,9 +58,11 @@ function openGroup(list) {
     .join('');
   $('group-list').querySelectorAll('.group-item').forEach((b) => (b.onclick = () => openCard(sorted[Number(b.dataset.i)], false)));
   $('group').classList.remove('hidden');
+  document.body.classList.add('sheet-open');
 }
 function closeGroup() {
   $('group').classList.add('hidden');
+  if ($('card').classList.contains('hidden')) document.body.classList.remove('sheet-open');
 }
 $('group-close').onclick = closeGroup;
 
@@ -92,6 +94,7 @@ function openCard(p, fly = true) {
   link.textContent = p.source === 'github' ? 'Open on GitHub ↗' : p.source === 'gitlab' ? 'Open on GitLab ↗' : 'Open project ↗';
   $('card-remove').classList.remove('hidden');
   $('card').classList.remove('hidden');
+  document.body.classList.add('sheet-open');
 }
 
 function renderTrust(p) {
@@ -226,6 +229,7 @@ function closeCard() {
   current = null;
   globe.select(null);
   $('card').classList.add('hidden');
+  if ($('group').classList.contains('hidden')) document.body.classList.remove('sheet-open');
 }
 
 $('card-close').onclick = closeCard;
@@ -262,7 +266,9 @@ function updateStats() {
   plural('stat-langs', 'language', 'languages');
   plural('stat-landmarks', 'landmark', 'landmarks');
   $('empty').classList.toggle('hidden', projects.length > 0);
-  $('btn-random').disabled = projects.length === 0;
+  // nothing to fly to on an empty planet: hide the button rather than show a dead one
+  $('btn-random').classList.toggle('hidden', projects.length === 0);
+  document.body.classList.toggle('is-empty', projects.length === 0);
 }
 
 // ---------- add project ----------
