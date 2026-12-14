@@ -33,6 +33,7 @@ function openCard(p, fly = true) {
   if (fly) globe.flyTo(p.lat, p.lng);
 
   const avatar = $('card-avatar');
+  avatar.onerror = () => (avatar.style.display = 'none');
   avatar.style.display = p.avatar ? '' : 'none';
   if (p.avatar) avatar.src = p.avatar;
   $('card-owner').textContent = p.owner || hostOf(p.url);
@@ -140,7 +141,15 @@ $('repo-fetch').onclick = async () => {
     status('repo-status', 'Found it.', 'ok');
     renderPreview(draft.info);
   } catch (err) {
-    status('repo-status', err.message || 'Could not reach the server.', 'err');
+    if (err instanceof TypeError) {
+      // network blocked or offline: let the person fill in the details by hand
+      draft.link = { kind: 'other', url: link.url, host: hostOf(link.url) };
+      status('repo-status', 'Could not reach the server from here, so add a name and description by hand.', 'err');
+      $('manual-name').value = link.repo || (link.path || '').split('/').pop() || '';
+      $('manual').classList.remove('hidden');
+    } else {
+      status('repo-status', err.message || 'Could not reach the server.', 'err');
+    }
   } finally {
     $('repo-fetch').disabled = false;
     refreshSubmit();
@@ -151,7 +160,7 @@ $('repo-fetch').onclick = async () => {
 
 function renderPreview(p) {
   $('preview').innerHTML = `
-    ${p.avatar ? `<img class="avatar" src="${esc(p.avatar)}" alt="" />` : ''}
+    ${p.avatar ? `<img class="avatar" src="${esc(p.avatar)}" alt="" onerror="this.remove()" />` : ''}
     <div>
       <div class="card-owner">${esc(p.owner)}</div>
       <div class="preview-name">${esc(p.name)}</div>
