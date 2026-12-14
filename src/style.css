@@ -58,7 +58,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .card-desc { color: #c5cee8; font-size: 14px; line-height: 1.5; margin: 0 0 14px; }
 .card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(120, 150, 255, 0.1); border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; }
-.chip-demo { color: #ffd88a; border-color: rgba(255, 216, 138, 0.3); background: rgba(255, 216, 138, 0.08); }
+
 .card-place { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
 
 /* stats */
@@ -95,3 +95,34 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   .card { top: auto; bottom: 14px; right: 50%; transform: translateX(50%); width: calc(100vw - 28px); animation: none; }
   .stats { display: none; }
 }
+
+/* shine (like) + credibility */
+.card-trust { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; padding: 12px; border-radius: 14px; background: rgba(255, 211, 107, 0.05); border: 1px solid rgba(255, 211, 107, 0.15); }
+.shine { font: inherit; font-size: 14px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(255, 211, 107, 0.35); background: rgba(255, 211, 107, 0.08); cursor: pointer; transition: background 0.2s, border-color 0.2s, transform 0.15s; flex-shrink: 0; }
+.shine:hover { background: rgba(255, 211, 107, 0.16); transform: translateY(-1px); }
+.shine:focus-visible { outline: 2px solid #ffd36b; outline-offset: 2px; }
+.shine svg { width: 18px; height: 18px; fill: none; stroke: #ffd36b; stroke-width: 1.8; stroke-linejoin: round; transition: fill 0.2s; }
+.shine.on { background: linear-gradient(135deg, rgba(255, 211, 107, 0.3), rgba(255, 150, 80, 0.25)); border-color: #ffd36b; }
+.shine.on svg { fill: #ffd36b; filter: drop-shadow(0 0 6px #ffd36b); }
+.shine.burst svg { animation: burst 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes burst { 40% { transform: scale(1.5) rotate(20deg); } }
+.shine-count { color: #ffd36b; font-variant-numeric: tabular-nums; }
+.tier { display: grid; gap: 2px; font-size: 12.5px; }
+.tier-name { font-weight: 600; font-size: 13px; }
+.tier-name[data-tier='new'] { color: var(--muted); }
+.tier-name[data-tier='rising'] { color: #8fd3ff; }
+.tier-name[data-tier='notable'] { color: #c9a7ff; }
+.tier-name[data-tier='landmark'] { color: #ffd36b; text-shadow: 0 0 10px rgba(255, 211, 107, 0.6); }
+.tier-note { color: var(--muted); line-height: 1.35; }
+
+/* name tags for top projects */
+.pin-labels { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+.pin-label { position: absolute; left: 0; top: 0; margin: -34px 0 0 12px; font-size: 12px; font-weight: 500; color: var(--text); padding: 3px 8px; border-radius: 6px; background: rgba(8, 12, 26, 0.6); border: 1px solid var(--line); white-space: nowrap; backdrop-filter: blur(6px); }
+.pin-label.landmark { color: #ffe3a1; border-color: rgba(255, 211, 107, 0.4); }
+.pin-label.landmark::before { content: '★ '; color: #ffd36b; }
+
+/* empty planet */
+.empty { position: fixed; z-index: 8; left: 50%; bottom: 70px; transform: translateX(-50%); text-align: center; padding: 18px 26px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); }
+.empty-title { font-family: 'Space Grotesk', sans-serif; font-size: 18px; margin: 0 0 4px; }
+.empty-sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+@media (prefers-reduced-motion: reduce) { .shine.burst svg { animation: none; } }

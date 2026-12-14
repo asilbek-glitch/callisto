@@ -1,5 +1,6 @@
 import { createGlobe, colorFor } from './globe.js';
-import { loadProjects, addProject, removeProject } from './store.js';
+import { loadProjects, addProject, removeProject, updateProject, hasLiked, toggleLike } from './store.js';
+import { tierOf } from './credibility.js';
 import { parseLink, fetchProject } from './sources.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +13,7 @@ const globe = createGlobe($('scene'), {
 });
 projects.forEach((p) => globe.addPin(p));
 updateStats();
+refreshStars();
 
 // ---------- hover tooltip ----------
 const tooltip = $('tooltip');
@@ -42,17 +44,73 @@ function openCard(p, fly = true) {
 
   const meta = [];
   if (p.language) meta.push(`<span class="chip"><span class="dot" style="background:${colorFor(p)}"></span>${esc(p.language)}</span>`);
-  if (typeof p.stars === 'number') meta.push(`<span class="chip">★ ${p.stars.toLocaleString()}</span>`);
-  if (p.demo) meta.push(`<span class="chip chip-demo" title="Sample pin placed where this project started">Demo pin</span>`);
+  if (typeof p.stars === 'number')
+    meta.push(`<span class="chip" title="Stars on ${p.source === 'gitlab' ? 'GitLab' : 'GitHub'}">${p.stars.toLocaleString()} ${p.source === 'gitlab' ? 'GitLab' : 'GitHub'} stars</span>`);
   $('card-meta').innerHTML = meta.join('');
+  renderTrust(p);
 
   $('card-place').textContent = `📍 ${p.place || formatCoords(p.lat, p.lng)}`;
 
   const link = $('card-link');
   link.href = p.url;
   link.textContent = p.source === 'github' ? 'Open on GitHub ↗' : p.source === 'gitlab' ? 'Open on GitLab ↗' : 'Open project ↗';
-  $('card-remove').classList.toggle('hidden', !!p.demo);
+  $('card-remove').classList.remove('hidden');
   $('card').classList.remove('hidden');
+}
+
+function renderTrust(p) {
+  const liked = hasLiked(p.id);
+  const btn = $('card-shine');
+  btn.classList.toggle('on', liked);
+  btn.setAttribute('aria-pressed', String(liked));
+  $('card-shine-label').textContent = liked ? 'Shined' : 'Shine';
+  $('card-shine-count').textContent = (p.likes || 0).toLocaleString();
+  const tier = tierOf(p);
+  $('card-tier').textContent = tier.name;
+  $('card-tier').dataset.tier = tier.id;
+  $('card-tier-note').textContent = tier.note;
+}
+
+$('card-shine').onclick = () => {
+  if (!current) return;
+  const { liked, likes } = toggleLike(current.id);
+  replaceProject({ ...current, likes });
+  const btn = $('card-shine');
+  if (liked) {
+    btn.classList.remove('burst');
+    void btn.offsetWidth; // restart the animation
+    btn.classList.add('burst');
+  }
+};
+
+function replaceProject(next) {
+  projects = projects.map((p) => (p.id === next.id ? next : p));
+  if (current && current.id === next.id) {
+    current = next;
+    renderTrust(next);
+  }
+  globe.updatePin(next);
+  updateStats();
+}
+
+// GitHub stars change over time: re-check projects not looked at for 6 hours.
+// Unauthenticated GitHub allows 60 lookups an hour, so check at most 20 per visit.
+async function refreshStars() {
+  const stale = projects
+    .filter((p) => (p.source === 'github' || p.source === 'gitlab') && Date.now() - Date.parse(p.checkedAt || 0) > 6 * 3600e3)
+    .slice(0, 20);
+  for (const p of stale) {
+    const link = parseLink(p.url);
+    if (!link || link.kind === 'other') continue;
+    try {
+      const info = await fetchProject(link);
+      const changes = { stars: info.stars, description: info.description || p.description, language: info.language || p.language, checkedAt: new Date().toISOString() };
+      updateProject(p.id, changes);
+      replaceProject({ ...projects.find((x) => x.id === p.id), ...changes });
+    } catch {
+      break; // offline, blocked or rate-limited: try again next visit
+    }
+  }
 }
 
 function closeCard() {
@@ -63,7 +121,7 @@ function closeCard() {
 
 $('card-close').onclick = closeCard;
 $('card-remove').onclick = () => {
-  if (!current || current.demo) return;
+  if (!current) return;
   removeProject(current.id);
   globe.removePin(current.id);
   projects = projects.filter((p) => p.id !== current.id);
@@ -87,12 +145,16 @@ document.addEventListener('keydown', (e) => {
 function updateStats() {
   $('stat-count').textContent = projects.length;
   $('stat-langs').textContent = new Set(projects.map((p) => p.language).filter(Boolean)).size;
+  $('stat-landmarks').textContent = projects.filter((p) => tierOf(p).id === 'landmark').length;
+  $('empty').classList.toggle('hidden', projects.length > 0);
+  $('btn-random').disabled = projects.length === 0;
 }
 
 // ---------- add project ----------
 const draft = { info: null, link: null, lat: null, lng: null };
 let picking = false;
 
+$('empty-add').onclick = () => $('btn-add').click();
 $('btn-add').onclick = () => {
   closeCard();
   $('modal').classList.remove('hidden');

@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Terra — projects from around the world</title>
-    <meta name="claude:search" content="An interactive 3D globe of planet Earth with a live day and night side, where open-source projects glow as coloured pins at the place they were made. Click a glow to see the project and open its repository, or add your own project by pasting a link and picking a spot on the globe. Dark space background with glassy panels." />
+    <title>Earthshine — projects from around the world</title>
+    <meta name="claude:search" content="An interactive 3D globe of planet Earth with a live day and night side, where projects people add glow as coloured pins at the place they were made. The more stars and shines (likes) a project earns, the bigger and brighter it glows. Click a glow to see the project, shine it, or open its repository, or add your own by pasting a link and picking a spot on the globe. Dark space background with glassy panels." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,7 +24,7 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot"></span>
-        <span class="brand-name">Terra</span>
+        <span class="brand-name">Earthshine</span>
         <span class="brand-sub">projects from around the world</span>
       </div>
       <div class="actions">
@@ -46,15 +46,34 @@
       </div>
       <p id="card-desc" class="card-desc"></p>
       <div id="card-meta" class="card-meta"></div>
+      <div class="card-trust">
+        <button id="card-shine" class="shine" aria-pressed="false" title="Shine this project">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.85 6.08 6.65.77-4.93 4.53 1.32 6.57L12 17.27l-5.89 3.28 1.32-6.57L2.5 9.45l6.65-.77z"/></svg>
+          <span id="card-shine-label">Shine</span>
+          <span id="card-shine-count" class="shine-count">0</span>
+        </button>
+        <div class="tier">
+          <span id="card-tier" class="tier-name"></span>
+          <span id="card-tier-note" class="tier-note"></span>
+        </div>
+      </div>
       <div id="card-place" class="card-place"></div>
       <a id="card-link" class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer">Open repository ↗</a>
       <button id="card-remove" class="btn btn-ghost btn-block btn-small hidden">Remove from this browser</button>
     </aside>
 
+    <div id="empty" class="empty hidden">
+      <p class="empty-title">The planet is dark for now.</p>
+      <p class="empty-sub">Add the first project and it will glow where you built it.</p>
+      <button id="empty-add" class="btn btn-primary">+ Add your project</button>
+    </div>
+
     <footer class="stats">
       <span id="stat-count">0</span> projects glowing
       <span class="sep">·</span>
       <span id="stat-langs">0</span> languages
+      <span class="sep">·</span>
+      <span id="stat-landmarks">0</span> landmarks
     </footer>
 
     <div id="pick-hint" class="pick-hint hidden">
