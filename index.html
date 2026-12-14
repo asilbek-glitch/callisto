@@ -28,12 +28,42 @@
         <span class="brand-sub">projects from around the world</span>
       </div>
       <div class="actions">
+        <button id="btn-settings" class="btn btn-ghost btn-icon" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg>
+        </button>
         <button id="btn-random" class="btn btn-ghost" title="Fly to a random project">Surprise me</button>
         <button id="btn-add" class="btn btn-primary">+ Add your project</button>
       </div>
     </header>
 
     <div id="tooltip" class="tooltip hidden"></div>
+
+    <div id="settings" class="settings hidden" role="dialog" aria-label="Settings">
+      <div class="settings-title">Map style</div>
+      <div class="styles" role="radiogroup" aria-label="Map style">
+        <button class="style-opt" role="radio" data-style="realistic">
+          <span class="swatch swatch-realistic"></span>
+          <span class="style-name">Realistic</span>
+          <span class="style-desc">Satellite view with day and night</span>
+        </button>
+        <button class="style-opt" role="radio" data-style="borders">
+          <span class="swatch swatch-borders"></span>
+          <span class="style-name">Borders</span>
+          <span class="style-desc">Satellite view with country lines</span>
+        </button>
+        <button class="style-opt" role="radio" data-style="political">
+          <span class="swatch swatch-political"></span>
+          <span class="style-name">Countries</span>
+          <span class="style-desc">Each country in its own colour</span>
+        </button>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="opt-names" checked />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        Show country names
+      </label>
+      <p id="map-status" class="status"></p>
+    </div>
 
     <aside id="card" class="card hidden" aria-live="polite">
       <button class="card-close" id="card-close" aria-label="Close">×</button>

@@ -1,6 +1,7 @@
 import { createGlobe, colorFor } from './globe.js';
 import { loadProjects, addProject, removeProject, updateProject, hasLiked, toggleLike } from './store.js';
 import { tierOf } from './credibility.js';
+import { loadCountries, paintPolitical, paintLines, makeLocator } from './countries.js';
 import { parseLink, fetchProject } from './sources.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +10,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 let projects = loadProjects();
 
 const globe = createGlobe($('scene'), {
-  onReady: () => $('loader').classList.add('done'),
+  onReady: () => {
+    $('loader').classList.add('done');
+    ensureCountries().catch(() => {}); // fetch country data quietly once the globe is up
+  },
 });
 projects.forEach((p) => globe.addPin(p));
 updateStats();
@@ -49,7 +53,7 @@ function openCard(p, fly = true) {
   $('card-meta').innerHTML = meta.join('');
   renderTrust(p);
 
-  $('card-place').textContent = `📍 ${p.place || formatCoords(p.lat, p.lng)}`;
+  renderPlace(p);
 
   const link = $('card-link');
   link.href = p.url;
@@ -113,6 +117,79 @@ async function refreshStars() {
   }
 }
 
+function renderPlace(p) {
+  const country = locate ? locate(p.lat, p.lng)?.label : null;
+  $('card-place').textContent = `📍 ${[p.place || country, formatCoords(p.lat, p.lng)].filter(Boolean).join(' · ')}`;
+}
+
+// ---------- countries & map style ----------
+let locate = null; // (lat, lng) => country or null, once the data has loaded
+let countriesPromise = null;
+
+function ensureCountries() {
+  if (!countriesPromise) {
+    countriesPromise = loadCountries(import.meta.env.BASE_URL + 'data/countries-50m.json').then((data) => {
+      globe.setMapLayers({ political: paintPolitical(data), lines: paintLines(data), byArea: data.byArea });
+      locate = makeLocator(data);
+      if (current) renderPlace(current);
+      return data;
+    });
+    countriesPromise.catch(() => (countriesPromise = null)); // allow a retry
+  }
+  return countriesPromise;
+}
+
+const SETTINGS_KEY = 'callisto.settings.v1';
+const settings = (() => {
+  try {
+    return { style: 'realistic', names: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+  } catch {
+    return { style: 'realistic', names: true };
+  }
+})();
+
+async function applySettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {}
+  document.querySelectorAll('.style-opt').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.style === settings.style)));
+  $('opt-names').checked = settings.names;
+  $('opt-names').disabled = settings.style === 'realistic';
+  if (settings.style === 'realistic') return globe.setMapStyle('realistic', false);
+  status('map-status', 'Loading countries…');
+  try {
+    await ensureCountries();
+    status('map-status', '');
+    globe.setMapStyle(settings.style, settings.names);
+  } catch {
+    status('map-status', 'Country data could not load. Check your connection and try again.', 'err');
+  }
+}
+
+document.querySelectorAll('.style-opt').forEach((b) =>
+  b.addEventListener('click', () => {
+    settings.style = b.dataset.style;
+    applySettings();
+  })
+);
+$('opt-names').addEventListener('change', (e) => {
+  settings.names = e.target.checked;
+  applySettings();
+});
+
+$('btn-settings').onclick = (e) => {
+  e.stopPropagation();
+  const open = $('settings').classList.toggle('hidden') === false;
+  $('btn-settings').setAttribute('aria-expanded', String(open));
+};
+document.addEventListener('click', (e) => {
+  if (!$('settings').contains(e.target) && e.target !== $('btn-settings')) {
+    $('settings').classList.add('hidden');
+    $('btn-settings').setAttribute('aria-expanded', 'false');
+  }
+});
+applySettings();
+
 function closeCard() {
   current = null;
   globe.select(null);
@@ -137,6 +214,7 @@ $('btn-random').onclick = () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (!$('settings').classList.contains('hidden')) return $('settings').classList.add('hidden');
   if (picking) return stopPicking(false);
   if (!$('modal').classList.contains('hidden')) return closeModal();
   closeCard();
@@ -241,7 +319,8 @@ const round1 = (x) => Math.round(x * 10) / 10;
 function setLocation(lat, lng, how) {
   draft.lat = round1(lat);
   draft.lng = round1(lng);
-  status('loc-status', `${how}: ${formatCoords(draft.lat, draft.lng)} (rounded to ~10 km)`, 'ok');
+  const country = locate ? locate(lat, lng)?.label : null;
+  status('loc-status', `${how}: ${[country, formatCoords(draft.lat, draft.lng)].filter(Boolean).join(' · ')} (rounded to ~10 km)`, 'ok');
   refreshSubmit();
 }
 

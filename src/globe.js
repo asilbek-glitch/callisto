@@ -89,6 +89,10 @@ const earthFragment = /* glsl */ `
   uniform sampler2D dayMap;
   uniform sampler2D nightMap;
   uniform sampler2D waterMap;
+  uniform sampler2D politicalMap;
+  uniform sampler2D linesMap;
+  uniform float political; // 0 = satellite, 1 = coloured countries
+  uniform float lines;     // 0..1 strength of borders and coasts
   uniform vec3 sunDir;
   varying vec2 vUv;
   varying vec3 vNormal;
@@ -107,6 +111,12 @@ const earthFragment = /* glsl */ `
     vec3 nightLit = night * vec3(1.35, 1.15, 0.85) + day * 0.07;
     vec3 color = mix(nightLit, dayLit, dayMix);
 
+    // political map: evenly lit so every country reads clearly, day or night
+    vec3 pol = texture2D(politicalMap, vUv).rgb;
+    vec3 polLit = pol * (0.85 + 0.25 * max(ndl, 0.0));
+    color = mix(color, polLit, political);
+    water *= 1.0 - political;
+
     // sun glint on oceans
     vec3 refl = reflect(-sunDir, n);
     float spec = pow(max(dot(refl, viewDir), 0.0), 28.0) * water * dayMix;
@@ -115,6 +125,9 @@ const earthFragment = /* glsl */ `
     // blue haze toward the edge on the day side
     float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
     color += vec3(0.25, 0.5, 1.0) * fres * (0.12 + 0.3 * dayMix);
+
+    vec4 ln = texture2D(linesMap, vUv);
+    color = mix(color, ln.rgb, ln.a * lines);
 
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
@@ -189,6 +202,9 @@ export function createGlobe(container, { onReady } = {}) {
   );
   scene.add(stars);
 
+  const blankTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+  blankTex.needsUpdate = true;
+
   // earth
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(R, 128, 128),
@@ -197,6 +213,10 @@ export function createGlobe(container, { onReady } = {}) {
         dayMap: { value: tex(base + 'earth-blue-marble.jpg') },
         nightMap: { value: tex(base + 'earth-night.jpg') },
         waterMap: { value: tex(base + 'earth-water.png', false) },
+        politicalMap: { value: blankTex },
+        linesMap: { value: blankTex },
+        political: { value: 0 },
+        lines: { value: 0 },
         sunDir: { value: sunDir },
       },
       vertexShader: earthVertex,
@@ -240,6 +260,61 @@ export function createGlobe(container, { onReady } = {}) {
   labelLayer.className = 'pin-labels';
   document.body.appendChild(labelLayer);
   const tmp = new THREE.Vector3();
+
+  // ---------- country names ----------
+  const countryLayer = document.createElement('div');
+  countryLayer.className = 'country-labels';
+  document.body.appendChild(countryLayer);
+  let countryLabels = []; // { el, anchor, rank }
+  let showCountryNames = false;
+
+  function setCountries(byArea) {
+    countryLayer.innerHTML = '';
+    countryLabels = byArea.map((c, rank) => {
+      const el = document.createElement('div');
+      el.className = 'country-label';
+      el.textContent = c.label;
+      el.style.display = 'none';
+      countryLayer.appendChild(el);
+      return { el, anchor: latLngToVec(c.lat, c.lng, R), rank, w: 0, h: 0 };
+    });
+  }
+
+  function drawCountryLabels() {
+    const camDist = camera.position.length();
+    // far away: only the ~25 biggest countries; zoomed in close: all of them
+    const limit = showCountryNames ? Math.round(THREE.MathUtils.mapLinear(THREE.MathUtils.clamp(camDist, 1.4, 3.6), 1.4, 3.6, 241, 25)) : 0;
+    const camDir = camera.position.clone().normalize();
+    const placed = [];
+    for (const lb of countryLabels) {
+      let show = lb.rank < limit && lb.anchor.clone().normalize().dot(camDir) > 0.35;
+      let x = 0, y = 0;
+      if (show) {
+        tmp.copy(lb.anchor).project(camera);
+        x = (tmp.x * 0.5 + 0.5) * container.clientWidth;
+        y = (-tmp.y * 0.5 + 0.5) * container.clientHeight;
+        if (!lb.w) {
+          // measure once, off screen, then leave it hidden until placed below
+          lb.el.style.transform = 'translate(-9999px, -9999px)';
+          lb.el.style.display = '';
+          lb.w = lb.el.offsetWidth;
+          lb.h = lb.el.offsetHeight;
+          lb.el.style.display = 'none';
+          lb.vis = false;
+        }
+        // skip names that would overlap a bigger country's name
+        const box = { l: x - lb.w / 2, r: x + lb.w / 2, t: y - lb.h / 2, b: y + lb.h / 2 };
+        const clear = box.t > 72 && box.b < container.clientHeight - 48; // keep clear of the top bar and stats
+        show = clear && !placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t);
+        if (show) placed.push(box);
+      }
+      if (lb.vis !== show) {
+        lb.el.style.display = show ? '' : 'none';
+        lb.vis = show;
+      }
+      if (show) lb.el.style.transform = `translate(${(x - lb.w / 2).toFixed(1)}px, ${(y - lb.h / 2).toFixed(1)}px)`;
+    }
+  }
 
   function makePin(project) {
     const color = new THREE.Color(colorFor(project));
@@ -401,6 +476,7 @@ export function createGlobe(container, { onReady } = {}) {
   window.addEventListener('resize', onResize);
 
   // ---------- loop ----------
+  let styleTarget = { political: 0, lines: 0, clouds: 0.55 };
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
@@ -417,6 +493,14 @@ export function createGlobe(container, { onReady } = {}) {
     }
     controls.update();
     clouds.rotation.y += dt * 0.004;
+    {
+      const u = earth.material.uniforms;
+      const k = Math.min(1, dt * 5);
+      u.political.value += (styleTarget.political - u.political.value) * k;
+      u.lines.value += (styleTarget.lines - u.lines.value) * k;
+      clouds.material.opacity += (styleTarget.clouds - clouds.material.opacity) * k;
+      clouds.visible = clouds.material.opacity > 0.01;
+    }
 
     // scale pins with zoom so they stay a similar size on screen
     const zoom = THREE.MathUtils.clamp((camera.position.length() - R) / 2.4, 0.15, 1.2);
@@ -455,6 +539,7 @@ export function createGlobe(container, { onReady } = {}) {
       ring.material.opacity = 1 - k;
     }
 
+    drawCountryLabels();
     renderer.render(scene, camera);
   });
 
@@ -471,5 +556,26 @@ export function createGlobe(container, { onReady } = {}) {
       renderer.domElement.style.cursor = fn ? 'crosshair' : 'grab';
     },
     setAutoRotate: (on) => (controls.autoRotate = on),
+
+    // style: 'realistic' | 'borders' | 'political'
+    setMapLayers({ political, lines, byArea }) {
+      const make = (cnv) => {
+        const t = new THREE.CanvasTexture(cnv);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        return t;
+      };
+      earth.material.uniforms.politicalMap.value = make(political);
+      earth.material.uniforms.linesMap.value = make(lines);
+      setCountries(byArea);
+    },
+    setMapStyle(style, names) {
+      styleTarget = { political: style === 'political' ? 1 : 0, lines: style === 'realistic' ? 0 : 1, clouds: style === 'political' ? 0 : style === 'borders' ? 0.25 : 0.55 };
+      showCountryNames = names && style !== 'realistic';
+      for (const lb of countryLabels) {
+        lb.el.style.display = 'none';
+        lb.vis = false;
+      }
+    },
   };
 }
