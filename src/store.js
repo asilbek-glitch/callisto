@@ -6,7 +6,7 @@
 // projects and likes. The rest of the app only uses the functions exported here.
 
 const KEY = 'terra.projects.v1'; // key kept from the first version so saved projects still load
-const LIKED_KEY = 'earthshine.liked.v1';
+const LIKED_KEY = 'earthshine.liked.v1'; // key kept from an earlier name so saved shines still load
 
 function read(key, fallback) {
   try {

@@ -1,4 +1,4 @@
-# Earthshine
+# Callisto
 
 A realistic 3D Earth where open-source projects glow at the place they were made.
 Click a glow to see the project, shine it, and open its repository.
