@@ -57,7 +57,9 @@ export async function createBackend() {
   // make sure the server answers before committing to cloud mode
   // (e.g. a page that blocks outside connections falls back to local mode)
   try {
-    const { error, status } = await sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
+    const check = sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within 10 seconds')), 10000));
+    const { error, status } = await Promise.race([check, timeout]);
     if (error) throw Object.assign(new Error(error.message || error.code || 'no details'), { status });
   } catch (err) {
     // say why, so a setup problem can be told apart from being offline
