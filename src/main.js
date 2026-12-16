@@ -3,6 +3,8 @@ import { createBackend } from './backend.js';
 import { tierOf, scoreOf } from './credibility.js';
 import { loadCountries, paintPolitical, paintLines, makeLocator } from './countries.js';
 import { parseLink, fetchProject } from './sources.js';
+import { createCountryMap } from './countrymap.js';
+import { geoContains, geoDistance } from 'd3-geo';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -41,6 +43,11 @@ async function boot() {
   sessionStorage.removeItem('callisto.intent');
   if (intent === 'add' && data.user) $('btn-add').click();
   offerLeftovers();
+  let seen = false;
+  try {
+    seen = localStorage.getItem(INTRO_KEY) === '1';
+  } catch {}
+  if (!seen && intent !== 'add') openIntro();
 }
 
 // ---------- live updates from everyone ----------
@@ -210,6 +217,7 @@ function syncPerson(key) {
     if (before) globe.removePin(before.id);
     people.delete(key);
     if (openKey === key) closePerson();
+    refreshCountry();
     return;
   }
   people.set(key, after);
@@ -221,20 +229,22 @@ function syncPerson(key) {
     if (openKey === key) globe.select(after.id);
   }
   if (openKey === key) renderPerson(after);
+  refreshCountry();
 }
 const personOf = (p) => people.get(personKey(p));
 
 // ---------- hover tooltip ----------
 const tooltip = $('tooltip');
 const countLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-globe.onHover((person, e, count = 1) => {
+globe.onHover((person, e, count) => showTooltip(person, e, count));
+function showTooltip(person, e, count = 1) {
   if (!person) return tooltip.classList.add('hidden');
   const more = count > 1 ? ` <span class="tooltip-more">+${countLabel(count - 1, 'more person', 'more people')} here</span>` : ` <span class="tooltip-more">${countLabel(person.projects.length, 'project', 'projects')}</span>`;
   tooltip.innerHTML = `<span class="dot" style="background:${colorFor(person)}"></span>${esc(person.name)}${more}`;
   tooltip.style.left = `${e.clientX + 14}px`;
   tooltip.style.top = `${e.clientY + 14}px`;
   tooltip.classList.remove('hidden');
-});
+}
 
 globe.onClick((person, group) => {
   tooltip.classList.add('hidden');
@@ -287,8 +297,11 @@ function renderPerson(person) {
   avatar.style.display = person.avatar ? '' : 'none';
   if (person.avatar && avatar.getAttribute('src') !== person.avatar) avatar.src = person.avatar;
   $('person-name').textContent = person.name;
-  const country = locate ? locate(person.lat, person.lng)?.label : null;
-  $('person-sub').textContent = [countLabel(person.projects.length, 'project', 'projects'), person.place || country || formatCoords(person.lat, person.lng)].join(' · ');
+  const country = countryOf(person);
+  $('person-sub').innerHTML = `${esc(countLabel(person.projects.length, 'project', 'projects'))} · ${
+    country && !countryOpen() ? `<button class="linklike" id="person-country" title="See ${esc(country.label)} on its own map">${esc(country.label)} →</button>` : esc(person.place || country?.label || formatCoords(person.lat, person.lng))
+  }`;
+  $('person-country')?.addEventListener('click', () => showCountry(country));
   const profile = $('person-profile');
   profile.classList.toggle('hidden', !person.profile);
   if (person.profile) profile.href = person.profile;
@@ -312,13 +325,15 @@ function renderPerson(person) {
         </a>
         <div class="proj-actions">
           <button class="shine shine-sm${liked ? ' on' : ''}" data-id="${esc(p.id)}" aria-pressed="${liked}" title="${liked ? 'Shined' : 'Shine this project'}">${STAR_ICON}<span class="shine-count">${(p.likes || 0).toLocaleString()}</span></button>
+          ${data?.canReport(p) && !data?.canRemove(p) ? `<button class="proj-remove proj-report" data-id="${esc(p.id)}" title="Report this project">Report</button>` : ''}
           ${data?.canRemove(p) ? `<button class="proj-remove proj-pitch" data-id="${esc(p.id)}" title="Edit the short pitch shown in Explore">${p.pitch ? 'Edit pitch' : 'Add pitch'}</button><button class="proj-remove" data-id="${esc(p.id)}" title="${data.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser'}">Remove</button>` : ''}
         </div>
       </li>`;
     })
     .join('');
   $('person-list').querySelectorAll('.shine').forEach((b) => (b.onclick = () => shine(b.dataset.id)));
-  $('person-list').querySelectorAll('.proj-remove:not(.proj-pitch)').forEach((b) => (b.onclick = () => askRemove(b.dataset.id)));
+  $('person-list').querySelectorAll('.proj-remove:not(.proj-pitch):not(.proj-report)').forEach((b) => (b.onclick = () => askRemove(b.dataset.id)));
+  $('person-list').querySelectorAll('.proj-report').forEach((b) => (b.onclick = () => openReport(b.dataset.id)));
   $('person-list').querySelectorAll('.proj-pitch').forEach((b) => (b.onclick = () => editPitch(b)));
 }
 
@@ -463,6 +478,7 @@ function feedCard(p) {
       <div class="feed-actions">
         <button class="shine${liked ? ' on' : ''}" data-id="${esc(p.id)}" aria-pressed="${liked}">${STAR_ICON}<span>${liked ? 'Shined' : 'Shine'}</span><span class="shine-count">${(p.likes || 0).toLocaleString()}</span></button>
         <a class="btn btn-primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(site)} ↗</a>
+        ${data?.canReport(p) ? `<button class="feed-report linklike" data-id="${esc(p.id)}">Report</button>` : ''}
         <button class="btn btn-ghost feed-globe" data-id="${esc(p.id)}" aria-label="Show on globe" title="Show on globe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="btn-label">Show on globe</span></button>
       </div>
     </div>
@@ -517,6 +533,8 @@ $('feed-close').onclick = closeFeed;
 $('feed-scroll').addEventListener('click', (e) => {
   const shineBtn = e.target.closest('.shine');
   if (shineBtn) return shine(shineBtn.dataset.id);
+  const reportBtn = e.target.closest('.feed-report');
+  if (reportBtn) return openReport(reportBtn.dataset.id);
   const globeBtn = e.target.closest('.feed-globe');
   if (globeBtn) {
     const p = projects.find((x) => x.id === globeBtn.dataset.id);
@@ -545,6 +563,211 @@ function refreshFeedCard(p) {
   btn.children[1].textContent = liked ? 'Shined' : 'Shine';
   btn.querySelector('.shine-count').textContent = (p.likes || 0).toLocaleString();
 }
+
+// ---------- countries: one country's map on its own ----------
+let countryData = null; // set once the country shapes have loaded
+let openCountry = null;
+const countryCache = new Map(); // "lat,lng" -> country or null
+
+// The quick pixel lookup misses points right on a coast or border (and the
+// ~10 km rounding can push a coastal city into the sea), so fall back to the
+// exact shape test, then to the nearest country within about 150 km.
+function countryAt(lat, lng) {
+  if (!countryData) return null;
+  const key = `${lat},${lng}`;
+  if (countryCache.has(key)) return countryCache.get(key);
+  let found = locate?.(lat, lng) || countryData.countries.find((c) => geoContains(c.feature, [lng, lat])) || null;
+  if (!found) {
+    let best = 0.025; // radians, about 150 km
+    for (const c of countryData.countries) {
+      const d = geoDistance([lng, lat], [c.lng, c.lat]);
+      if (d < best) {
+        best = d;
+        found = c;
+      }
+    }
+  }
+  countryCache.set(key, found);
+  return found;
+}
+const countryOf = (person) => countryAt(person.lat, person.lng);
+
+function countryTotals() {
+  const totals = new Map();
+  for (const u of people.values()) {
+    const c = countryOf(u);
+    if (!c) continue;
+    const t = totals.get(c) || { country: c, people: 0, projects: 0 };
+    t.people++;
+    t.projects += u.projects.length;
+    totals.set(c, t);
+  }
+  return [...totals.values()].sort((a, b) => b.people - a.people || a.country.label.localeCompare(b.country.label));
+}
+
+function renderCountriesList() {
+  const q = $('countries-search').value.trim().toLowerCase();
+  const rows = countryTotals().filter((t) => !q || t.country.label.toLowerCase().includes(q) || t.country.name.toLowerCase().includes(q));
+  $('countries-list').innerHTML = rows.length
+    ? rows
+        .map(
+          (t, i) => `<li><button class="country-item" data-i="${i}">
+            <span class="country-name">${esc(t.country.label)}</span>
+            <span class="country-count">${esc(countLabel(t.people, 'person', 'people'))} · ${esc(countLabel(t.projects, 'project', 'projects'))}</span>
+          </button></li>`
+        )
+        .join('')
+    : `<li class="countries-empty">${q ? 'No country with lights matches that.' : 'No lights yet.'}</li>`;
+  $('countries-list').querySelectorAll('.country-item').forEach((b) => (b.onclick = () => showCountry(rows[Number(b.dataset.i)].country)));
+}
+
+$('btn-countries').onclick = async (e) => {
+  e.stopPropagation();
+  const panel = $('countries-panel');
+  const open = panel.classList.toggle('hidden') === false;
+  $('btn-countries').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  $('settings').classList.add('hidden');
+  $('countries-list').innerHTML = '<li class="countries-empty">Loading countries…</li>';
+  try {
+    await ensureCountries();
+  } catch {
+    $('countries-list').innerHTML = '<li class="countries-empty">Could not load the country map. Try again in a moment.</li>';
+    return;
+  }
+  renderCountriesList();
+  if (matchMedia('(min-width: 641px)').matches) $('countries-search').focus();
+};
+$('countries-search').addEventListener('input', renderCountriesList);
+document.addEventListener('click', (e) => {
+  if (!$('countries-panel').contains(e.target) && !$('btn-countries').contains(e.target)) {
+    $('countries-panel').classList.add('hidden');
+    $('btn-countries').setAttribute('aria-expanded', 'false');
+  }
+});
+
+const countryMap = createCountryMap($('cv-canvas'), {
+  colorFor,
+  onPick: (person) => openPerson(person, false),
+  onGroup: (list) => openGroup(list),
+  onHover: (person, e, count) => showTooltip(person, e, count),
+});
+$('cv-in').onclick = () => countryMap.zoomBy(2);
+$('cv-out').onclick = () => countryMap.zoomBy(0.5);
+
+const peopleIn = (country) => [...people.values()].filter((u) => countryOf(u) === country);
+
+async function showCountry(country) {
+  await ensureCountries();
+  $('countries-panel').classList.add('hidden');
+  closePerson();
+  closeGroup();
+  openCountry = country;
+  $('country').classList.remove('hidden');
+  document.body.classList.add('country-open');
+  globe.setAutoRotate?.(false);
+  renderCountry();
+  countryMap.show(country, countryData.countries, peopleIn(country));
+}
+
+function renderCountry() {
+  if (!openCountry) return;
+  const list = peopleIn(openCountry).sort((a, b) => scoreOf(b) - scoreOf(a));
+  const projectsHere = list.reduce((n, u) => n + u.projects.length, 0);
+  $('cv-name').textContent = openCountry.label;
+  $('cv-sub').textContent = `${countLabel(list.length, 'person', 'people')} · ${countLabel(projectsHere, 'project', 'projects')}`;
+  $('cv-people').innerHTML = list.length
+    ? list
+        .map(
+          (u, i) => `<li><button class="group-item" data-i="${i}">
+            ${u.avatar ? `<img class="group-avatar" src="${esc(u.avatar)}" alt="" />` : `<span class="dot" style="background:${colorFor(u)}"></span>`}
+            <span class="group-name">${esc(u.name)}<span class="group-owner">${esc(countLabel(u.projects.length, 'project', 'projects'))} · top: ${esc(u.top.name)}</span></span>
+            <span class="group-tier" data-tier="${tierOf(u).id}">${tierOf(u).name}</span>
+          </button></li>`
+        )
+        .join('')
+    : '<li class="countries-empty">No lights here yet.</li>';
+  $('cv-people').querySelectorAll('.group-item').forEach((b) => (b.onclick = () => openPerson(list[Number(b.dataset.i)], false)));
+}
+
+function closeCountry() {
+  openCountry = null;
+  countryMap.hide();
+  $('country').classList.add('hidden');
+  document.body.classList.remove('country-open');
+  closePerson();
+  closeGroup();
+  globe.setAutoRotate?.(true);
+}
+const countryOpen = () => !$('country').classList.contains('hidden');
+$('cv-back').onclick = closeCountry;
+
+// keep the country view in step when lights change
+function refreshCountry() {
+  if (!openCountry) return;
+  renderCountry();
+  countryMap.update(peopleIn(openCountry));
+}
+
+// ---------- intro: what is this? ----------
+const INTRO_KEY = 'callisto.intro.seen';
+function openIntro() {
+  $('intro').classList.remove('hidden');
+  document.body.classList.add('intro-open');
+}
+function closeIntro() {
+  $('intro').classList.add('hidden');
+  document.body.classList.remove('intro-open');
+  try {
+    localStorage.setItem(INTRO_KEY, '1');
+  } catch {}
+}
+$('intro-close').onclick = closeIntro;
+$('intro-ok').onclick = closeIntro;
+$('intro-add').onclick = () => {
+  closeIntro();
+  $('btn-add').click();
+};
+$('brand').onclick = openIntro;
+$('brand').onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openIntro());
+
+// ---------- report ----------
+let reporting = null;
+function openReport(id) {
+  const p = projects.find((x) => x.id === id);
+  if (!p) return;
+  if (data.mode === 'cloud' && !data.user) {
+    return toast('Sign in with GitHub to report a project. It keeps reports honest.', '', [
+      { label: 'Sign in', primary: true, onClick: () => signIn() },
+    ]);
+  }
+  reporting = p;
+  $('report-title').textContent = `Report “${p.name}”`;
+  $('report-note').value = '';
+  document.querySelector('input[name="report-reason"][value="spam"]').checked = true;
+  $('report-send').disabled = false;
+  $('report').classList.remove('hidden');
+}
+function closeReport() {
+  reporting = null;
+  $('report').classList.add('hidden');
+}
+$('report-close').onclick = closeReport;
+$('report-cancel').onclick = closeReport;
+$('report').addEventListener('click', (e) => e.target === $('report') && closeReport());
+$('report-send').onclick = async () => {
+  if (!reporting) return;
+  const reason = document.querySelector('input[name="report-reason"]:checked')?.value || 'other';
+  $('report-send').disabled = true;
+  try {
+    await data.report(reporting, reason, $('report-note').value.trim());
+    closeReport();
+    toast('Thanks. The report was sent and will be looked at.', 'ok');
+  } catch (err) {
+    $('report-send').disabled = false;
+    toast(err.message, 'err');
+  }
+};
 
 // GitHub stars change over time: re-check projects not looked at for 6 hours.
 // Unauthenticated GitHub allows 60 lookups an hour, so check at most 20 per visit.
@@ -575,6 +798,9 @@ function ensureCountries() {
     countriesPromise = loadCountries(import.meta.env.BASE_URL + 'data/countries-50m.json').then((data) => {
       globe.setMapLayers({ political: paintPolitical(data), lines: paintLines(data), byArea: data.byArea });
       locate = makeLocator(data);
+      countryData = data;
+      countryCache.clear();
+      updateStats();
       if (openKey && people.get(openKey)) renderPerson(people.get(openKey));
       return data;
     });
@@ -666,7 +892,11 @@ $('btn-random').onclick = () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (!$('report').classList.contains('hidden')) return closeReport();
   if (feedOpen()) return closeFeed();
+  if (!$('countries-panel').classList.contains('hidden')) return $('countries-panel').classList.add('hidden');
+  if (!$('intro').classList.contains('hidden')) return closeIntro();
+  if (countryOpen() && $('person').classList.contains('hidden') && $('group').classList.contains('hidden')) return closeCountry();
   if (!$('settings').classList.contains('hidden')) return $('settings').classList.add('hidden');
   if (!$('account-menu').classList.contains('hidden')) return $('account-menu').classList.add('hidden');
   if (picking) return stopPicking(false);
@@ -687,6 +917,7 @@ function updateStats() {
   // nothing to fly to on an empty planet: hide the button rather than show a dead one
   $('btn-random').classList.toggle('hidden', projects.length === 0);
   $('btn-explore').classList.toggle('hidden', !feedAvailable());
+  $('btn-countries').classList.toggle('hidden', people.size === 0);
   document.body.classList.toggle('is-empty', projects.length === 0);
 }
 

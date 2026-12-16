@@ -23,7 +23,7 @@
     </div>
 
     <header class="topbar">
-      <div class="brand">
+      <div class="brand" id="brand" role="button" tabindex="0" title="What is Callisto?">
         <span class="brand-dot"></span>
         <span class="brand-name">Callisto</span>
         <span class="brand-sub">projects from around the world</span>
@@ -33,6 +33,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true" class="gh"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
           <img id="account-avatar" class="account-avatar hidden" alt="" />
           <span id="account-label" class="btn-label">Sign in</span>
+        </button>
+        <button id="btn-countries" class="btn btn-ghost btn-random hidden" aria-label="Countries: see one country's map" aria-expanded="false" aria-controls="countries-panel" title="See one country's map">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
+          <span class="btn-label">Countries</span>
         </button>
         <button id="btn-settings" class="btn btn-ghost btn-icon" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg>
@@ -62,6 +66,12 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite">
       <span id="toast-text"></span>
       <span id="toast-actions"></span>
+    </div>
+
+    <div id="countries-panel" class="settings countries-panel hidden" role="dialog" aria-label="Countries">
+      <div class="settings-title">Countries</div>
+      <input id="countries-search" class="input" placeholder="Search a country" autocomplete="off" />
+      <ul id="countries-list" class="countries-list"></ul>
     </div>
 
     <div id="settings" class="settings hidden" role="dialog" aria-label="Settings">
@@ -126,6 +136,64 @@
       </div>
       <div id="feed-scroll" class="feed-scroll"></div>
     </section>
+
+    <section id="country" class="country-view hidden" aria-label="Country map">
+      <div class="cv-bar">
+        <button id="cv-back" class="btn btn-ghost">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>Globe</span>
+        </button>
+        <div class="cv-title">
+          <h2 id="cv-name"></h2>
+          <span id="cv-sub"></span>
+        </div>
+      </div>
+      <div class="cv-body">
+        <div class="cv-map">
+          <canvas id="cv-canvas"></canvas>
+          <div class="cv-zoom">
+            <button id="cv-in" class="btn btn-ghost btn-icon" aria-label="Zoom in">+</button>
+            <button id="cv-out" class="btn btn-ghost btn-icon" aria-label="Zoom out">−</button>
+          </div>
+          <p class="cv-hint">Scroll or pinch to zoom · press a light</p>
+        </div>
+        <aside class="cv-side">
+          <h3 class="cv-side-title">People here</h3>
+          <ol id="cv-people" class="cv-people"></ol>
+        </aside>
+      </div>
+    </section>
+
+    <div id="intro" class="intro hidden" role="dialog" aria-labelledby="intro-title">
+      <button class="card-close" id="intro-close" aria-label="Close">×</button>
+      <p class="intro-kicker">What is this?</p>
+      <h2 id="intro-title" class="intro-title">A living map of people who build things</h2>
+      <p class="intro-text">Every light is a person, glowing from where they work. Press one to see their projects, shine the ones you like, and open them on GitHub.</p>
+      <p class="intro-small">Built something? Put it on the map. It takes a minute with your GitHub account.</p>
+      <div class="intro-actions">
+        <button id="intro-add" class="btn btn-primary">+ Add your project</button>
+        <button id="intro-ok" class="btn btn-ghost">Look around</button>
+      </div>
+    </div>
+
+    <div id="report" class="modal hidden" role="dialog" aria-labelledby="report-title">
+      <div class="modal-box report-card">
+        <button class="card-close" id="report-close" aria-label="Close">×</button>
+        <h2 id="report-title">Report</h2>
+        <p class="report-sub">Tell us what's wrong. Reports are private.</p>
+        <div class="report-reasons" role="radiogroup">
+          <label><input type="radio" name="report-reason" value="spam" checked /> Spam or advertising</label>
+          <label><input type="radio" name="report-reason" value="offensive" /> Offensive or harmful</label>
+          <label><input type="radio" name="report-reason" value="not-theirs" /> Not their project</label>
+          <label><input type="radio" name="report-reason" value="other" /> Something else</label>
+        </div>
+        <textarea id="report-note" class="input" rows="2" maxlength="300" placeholder="Anything we should know? (optional)"></textarea>
+        <div class="report-actions">
+          <button id="report-cancel" class="btn btn-ghost">Cancel</button>
+          <button id="report-send" class="btn btn-primary">Send report</button>
+        </div>
+      </div>
+    </div>
 
     <footer class="stats">
       <span id="stat-count">0</span> <em id="stat-count-l">projects</em> glowing

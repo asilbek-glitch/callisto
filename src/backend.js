@@ -151,6 +151,15 @@ export async function createBackend() {
       const { error } = await sb.from('projects').delete().eq('id', id);
       if (error) throw new Error(friendly(error));
     },
+    canReport(p) {
+      return !p.ownerId || !user || p.ownerId !== user.id;
+    },
+    async report(p, reason, note) {
+      if (!user) throw new Error('Sign in with GitHub to report a project.');
+      const { error } = await sb.from('reports').insert({ project_id: p.id, reason, note });
+      if (error?.code === '23505') throw new Error("You've already reported this project. Thanks.");
+      if (error) throw new Error(friendly(error));
+    },
     async setPitch(id, pitch) {
       if (!user) throw new Error('Sign in with GitHub to edit your project.');
       const { data, error } = await sb.from('projects').update({ pitch }).eq('id', id).select('id');
@@ -218,6 +227,9 @@ function localBackend(reason, detail = '') {
     },
     async remove(id) {
       local.removeProject(id);
+    },
+    canReport() {
+      return false; // nothing to report in a map only you can see
     },
     async setPitch(id, pitch) {
       local.updateProject(id, { pitch });

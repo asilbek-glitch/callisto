@@ -342,3 +342,88 @@ revoke execute on function public.shines_count() from public, anon, authenticate
 
 -- every 5 minutes
 select cron.schedule('callisto-stars', '*/5 * * * *', 'select public.sync_stars()');
+
+-- ---------------------------------------------------------------------
+-- Reports: signed-in people can flag a project. Only you (the dashboard)
+-- can read them: see the "reported_projects" view in the Table Editor.
+-- Five reports from different people hide the project until you look at it
+-- (set hidden back to false to restore it).
+-- ---------------------------------------------------------------------
+create table if not exists public.reports (
+  id          bigint generated always as identity primary key,
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  reporter_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  reason      text not null check (reason in ('spam', 'offensive', 'not-theirs', 'other')),
+  note        text not null default '' check (char_length(note) <= 300),
+  created_at  timestamptz not null default now(),
+  unique (project_id, reporter_id)
+);
+create index if not exists reports_project_idx on public.reports (project_id);
+
+alter table public.reports enable row level security;
+drop policy if exists "signed-in people report projects" on public.reports;
+create policy "signed-in people report projects" on public.reports
+  for insert to authenticated with check (reporter_id = auth.uid());
+revoke all on public.reports from anon, authenticated;
+grant insert (project_id, reason, note) on public.reports to authenticated;
+
+create or replace function public.reports_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in to report a project.' using errcode = '42501';
+  end if;
+  new.reporter_id := uid;
+  new.created_at := now();
+  new.note := btrim(coalesce(new.note, ''));
+  if exists (select 1 from public.projects p where p.id = new.project_id and p.owner_id = uid) then
+    raise exception 'You can''t report your own project.' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.reports r where r.reporter_id = uid and r.created_at > now() - interval '1 day') >= 20 then
+    raise exception 'Too many reports today. Try again tomorrow.' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists reports_before_insert on public.reports;
+create trigger reports_before_insert before insert on public.reports
+  for each row execute function public.reports_before_insert();
+
+create or replace function public.reports_after_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select count(*) from public.reports r where r.project_id = new.project_id) >= 5 then
+    update public.projects set hidden = true where id = new.project_id;
+  end if;
+  return null;
+end;
+$$;
+drop trigger if exists reports_after_insert on public.reports;
+create trigger reports_after_insert after insert on public.reports
+  for each row execute function public.reports_after_insert();
+
+revoke execute on function public.reports_before_insert() from public, anon, authenticated;
+revoke execute on function public.reports_after_insert() from public, anon, authenticated;
+
+-- for you, in the Table Editor: most-reported first
+create or replace view public.reported_projects with (security_invoker = true) as
+  select p.id, p.repo, p.url, p.owner_login, p.hidden,
+         count(r.id) as reports,
+         array_agg(distinct r.reason) as reasons,
+         array_remove(array_agg(nullif(r.note, '')), null) as notes,
+         max(r.created_at) as last_report
+  from public.reports r
+  join public.projects p on p.id = r.project_id
+  group by p.id
+  order by count(r.id) desc, max(r.created_at) desc;
+revoke all on public.reported_projects from anon, authenticated;
