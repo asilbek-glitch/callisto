@@ -57,10 +57,13 @@ export async function createBackend() {
   // make sure the server answers before committing to cloud mode
   // (e.g. a page that blocks outside connections falls back to local mode)
   try {
-    const { error } = await sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
-    if (error) throw error;
-  } catch {
-    return localBackend('unreachable');
+    const { error, status } = await sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
+    if (error) throw Object.assign(new Error(error.message || error.code || 'no details'), { status });
+  } catch (err) {
+    // say why, so a setup problem can be told apart from being offline
+    const detail = err.status ? `the server answered ${err.status}${err.status === 404 ? ': the projects table is missing, run setup.sql' : ''}` : err.message || 'no answer';
+    console.warn('Callisto: shared map not available, using this browser only.', detail, err);
+    return localBackend('unreachable', detail);
   }
 
   let user = null;
@@ -193,10 +196,11 @@ export async function createBackend() {
   };
 }
 
-function localBackend(reason) {
+function localBackend(reason, detail = '') {
   return {
     mode: 'local',
     reason,
+    detail,
     user: null,
     onAuth() {},
     async signIn() {},

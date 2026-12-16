@@ -30,7 +30,9 @@ async function boot() {
   $('add-fineprint').textContent =
     data.mode === 'cloud'
       ? 'For now you can add GitHub repositories you own. Your GitHub username is shown on the pin. Stars are checked by the server within a few minutes.'
-      : 'Preview build: projects you add are saved in this browser only.';
+      : data.reason === 'unreachable'
+        ? `Couldn't reach the shared map (${data.detail}), so projects you add are saved in this browser only.`
+        : 'Preview build: projects you add are saved in this browser only.';
   if (data.refreshStarsLocally) refreshStars();
   setupAccount();
   data.subscribe(onLiveChange);
