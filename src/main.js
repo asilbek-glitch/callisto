@@ -305,18 +305,50 @@ function renderPerson(person) {
         <a class="proj-link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="Open on ${esc(site)}">
           ${isTop && person.projects.length > 1 ? '<span class="proj-badge">Top project</span>' : ''}
           <span class="proj-name">${esc(p.name)}<span class="proj-go" aria-hidden="true">↗</span></span>
-          ${p.description ? `<span class="proj-desc">${esc(p.description)}</span>` : ''}
+          ${p.pitch || p.description ? `<span class="proj-desc">${esc(p.pitch || p.description)}</span>` : ''}
           ${meta.length ? `<span class="proj-meta">${meta.join('')}</span>` : ''}
         </a>
         <div class="proj-actions">
           <button class="shine shine-sm${liked ? ' on' : ''}" data-id="${esc(p.id)}" aria-pressed="${liked}" title="${liked ? 'Shined' : 'Shine this project'}">${STAR_ICON}<span class="shine-count">${(p.likes || 0).toLocaleString()}</span></button>
-          ${data?.canRemove(p) ? `<button class="proj-remove" data-id="${esc(p.id)}" title="${data.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser'}">Remove</button>` : ''}
+          ${data?.canRemove(p) ? `<button class="proj-remove proj-pitch" data-id="${esc(p.id)}" title="Edit the short pitch shown in Explore">${p.pitch ? 'Edit pitch' : 'Add pitch'}</button><button class="proj-remove" data-id="${esc(p.id)}" title="${data.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser'}">Remove</button>` : ''}
         </div>
       </li>`;
     })
     .join('');
   $('person-list').querySelectorAll('.shine').forEach((b) => (b.onclick = () => shine(b.dataset.id)));
-  $('person-list').querySelectorAll('.proj-remove').forEach((b) => (b.onclick = () => askRemove(b.dataset.id)));
+  $('person-list').querySelectorAll('.proj-remove:not(.proj-pitch)').forEach((b) => (b.onclick = () => askRemove(b.dataset.id)));
+  $('person-list').querySelectorAll('.proj-pitch').forEach((b) => (b.onclick = () => editPitch(b)));
+}
+
+function editPitch(btn) {
+  const p = projects.find((x) => x.id === btn.dataset.id);
+  const row = btn.closest('.proj');
+  if (!p || row.nextElementSibling?.classList.contains('pitch-edit')) return;
+  const box = document.createElement('li');
+  box.className = 'pitch-edit';
+  box.innerHTML = `<textarea class="input" rows="3" maxlength="200" placeholder="What is it, and who is it for?"></textarea>
+    <div class="pitch-edit-row"><span class="status"><span class="n">0</span>/200</span>
+    <button class="btn btn-ghost btn-small" data-act="cancel">Cancel</button><button class="btn btn-primary btn-small" data-act="save">Save</button></div>`;
+  row.after(box);
+  const ta = box.querySelector('textarea');
+  const n = box.querySelector('.n');
+  ta.value = p.pitch || '';
+  n.textContent = ta.value.length;
+  ta.oninput = () => (n.textContent = ta.value.length);
+  ta.focus();
+  box.querySelector('[data-act=cancel]').onclick = () => box.remove();
+  box.querySelector('[data-act=save]').onclick = async (e) => {
+    const pitch = ta.value.trim();
+    e.target.disabled = true;
+    try {
+      await data.setPitch(p.id, pitch);
+      replaceProject({ ...projects.find((x) => x.id === p.id), pitch });
+      toast('Pitch saved.', 'ok');
+    } catch (err) {
+      e.target.disabled = false;
+      toast(err.message, 'err');
+    }
+  };
 }
 
 function closePerson() {
@@ -340,7 +372,7 @@ async function shine(id) {
   try {
     const { liked, likes } = await data.toggleShine(p);
     replaceProject({ ...p, likes });
-    if (liked) $('person-list').querySelector(`.shine[data-id="${CSS.escape(id)}"]`)?.classList.add('burst');
+    if (liked) document.querySelectorAll(`.shine[data-id="${CSS.escape(id)}"]`).forEach((b) => b.classList.add('burst'));
   } catch (err) {
     toast(err.message, 'err');
   } finally {
@@ -351,7 +383,165 @@ async function shine(id) {
 function replaceProject(next) {
   projects = projects.map((p) => (p.id === next.id ? next : p));
   syncPerson(personKey(next));
+  refreshFeedCard(next);
   updateStats();
+}
+
+// ---------- explore: scroll through projects one at a time ----------
+// Hidden until enough people are on the map that the feed doesn't run dry.
+// Add ?preview-feed to the address to see it earlier.
+const FEED_MIN_PEOPLE = 50;
+const feedPreview = new URLSearchParams(location.search).has('preview-feed');
+const feedAvailable = () => projects.length > 0 && (people.size >= FEED_MIN_PEOPLE || feedPreview);
+
+let feedList = [];
+let feedShown = 0;
+let feedObserver = null;
+
+// Order: every person's top project first (best first), so no one person fills the
+// start of the feed, then their other projects. Every fourth card is the newest
+// project not shown yet, so new people get seen too.
+function feedOrder() {
+  const tops = [...people.values()].map((u) => u.top).sort((a, b) => scoreOf(b) - scoreOf(a));
+  const topIds = new Set(tops.map((p) => p.id));
+  const ranked = [...tops, ...projects.filter((p) => !topIds.has(p.id)).sort((a, b) => scoreOf(b) - scoreOf(a))];
+  const fresh = [...projects].sort((a, b) => Date.parse(b.addedAt || 0) - Date.parse(a.addedAt || 0));
+  const out = [];
+  const seen = new Set();
+  const take = (list, from) => {
+    while (from.i < list.length) {
+      const p = list[from.i++];
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      out.push(p);
+      return true;
+    }
+    return false;
+  };
+  const r = { i: 0 };
+  const f = { i: 0 };
+  while (out.length < projects.length) {
+    for (let k = 0; k < 3; k++) take(ranked, r);
+    take(fresh, f);
+  }
+  return out;
+}
+
+function feedImage(p) {
+  // GitHub draws a preview card for every public repository
+  if (p.source === 'github' && p.repo) return `https://opengraph.githubassets.com/1/${p.repo.split('/').map(encodeURIComponent).join('/')}`;
+  return '';
+}
+
+function feedCard(p) {
+  const person = personOf(p);
+  const country = locate ? locate(p.lat, p.lng)?.label : null;
+  const site = p.source === 'github' ? 'GitHub' : p.source === 'gitlab' ? 'GitLab' : hostOf(p.url);
+  const tier = tierOf(p);
+  const liked = data ? data.hasShined(p.id) : false;
+  const img = feedImage(p);
+  const meta = [];
+  if (p.language) meta.push(`<span><span class="dot" style="background:${colorFor(p)}"></span>${esc(p.language)}</span>`);
+  if (typeof p.stars === 'number') meta.push(`<span title="Stars on ${esc(site)}">★ ${p.stars.toLocaleString()}</span>`);
+  if (tier.id !== 'new') meta.push(`<span class="group-tier" data-tier="${tier.id}">${tier.name}</span>`);
+  const text = p.pitch || p.description;
+  return `<article class="feed-card" data-id="${esc(p.id)}">
+    <div class="feed-inner">
+      <div class="feed-media" style="--hue:${[...String(p.name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)}">
+        ${img ? `<img src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()" />` : ''}
+        <span class="feed-initial" aria-hidden="true">${esc(String(p.name).slice(0, 1).toUpperCase())}</span>
+      </div>
+      <div class="feed-who">
+        ${person?.avatar ? `<img class="feed-avatar" src="${esc(person.avatar)}" alt="" />` : ''}
+        <span>${esc(person?.name || p.owner || '')}${country ? ` · ${esc(country)}` : ''}</span>
+      </div>
+      <h3 class="feed-name">${esc(p.name)}</h3>
+      <p class="feed-pitch${text ? '' : ' feed-pitch-none'}">${esc(text || 'No description yet.')}</p>
+      ${meta.length ? `<div class="proj-meta">${meta.join('')}</div>` : ''}
+      <div class="feed-actions">
+        <button class="shine${liked ? ' on' : ''}" data-id="${esc(p.id)}" aria-pressed="${liked}">${STAR_ICON}<span>${liked ? 'Shined' : 'Shine'}</span><span class="shine-count">${(p.likes || 0).toLocaleString()}</span></button>
+        <a class="btn btn-primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open on ${esc(site)} ↗</a>
+        <button class="btn btn-ghost feed-globe" data-id="${esc(p.id)}" aria-label="Show on globe" title="Show on globe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="btn-label">Show on globe</span></button>
+      </div>
+    </div>
+  </article>`;
+}
+
+function feedMore() {
+  const next = feedList.slice(feedShown, feedShown + 12);
+  if (!next.length) return;
+  feedShown += next.length;
+  const scroll = $('feed-scroll');
+  scroll.insertAdjacentHTML('beforeend', next.map(feedCard).join(''));
+  if (feedShown >= feedList.length) {
+    scroll.insertAdjacentHTML('beforeend', `<div class="feed-end"><p>That's everyone for now.</p><button class="btn btn-primary" id="feed-add">+ Add your project</button></div>`);
+    $('feed-add').onclick = () => {
+      closeFeed();
+      $('btn-add').click();
+    };
+  }
+  feedObserver?.disconnect();
+  const cards = scroll.querySelectorAll('.feed-card');
+  const last = cards[cards.length - 1];
+  if (feedShown < feedList.length && last) {
+    feedObserver = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && feedMore(), { root: scroll, rootMargin: '200% 0px' });
+    feedObserver.observe(last);
+  }
+}
+
+function openFeed() {
+  if (!projects.length) return;
+  closePerson();
+  closeGroup();
+  feedList = feedOrder();
+  feedShown = 0;
+  $('feed-scroll').innerHTML = '';
+  $('feed-scroll').scrollTop = 0;
+  feedMore();
+  $('feed').classList.remove('hidden');
+  document.body.classList.add('feed-open');
+  globe.setAutoRotate?.(false);
+}
+function closeFeed() {
+  feedObserver?.disconnect();
+  $('feed').classList.add('hidden');
+  document.body.classList.remove('feed-open');
+  globe.setAutoRotate?.(true);
+}
+const feedOpen = () => !$('feed').classList.contains('hidden');
+
+$('btn-explore').onclick = openFeed;
+$('feed-close').onclick = closeFeed;
+$('feed-scroll').addEventListener('click', (e) => {
+  const shineBtn = e.target.closest('.shine');
+  if (shineBtn) return shine(shineBtn.dataset.id);
+  const globeBtn = e.target.closest('.feed-globe');
+  if (globeBtn) {
+    const p = projects.find((x) => x.id === globeBtn.dataset.id);
+    closeFeed();
+    if (p && personOf(p)) openPerson(personOf(p));
+  }
+});
+// arrow keys and j/k move one card at a time
+document.addEventListener('keydown', (e) => {
+  if (!feedOpen() || e.target.closest?.('input, textarea')) return;
+  const dir = { ArrowDown: 1, j: 1, PageDown: 1, ArrowUp: -1, k: -1, PageUp: -1 }[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  const scroll = $('feed-scroll');
+  scroll.scrollBy({ top: dir * scroll.clientHeight, behavior: 'smooth' });
+});
+
+// keep counts on feed cards in step after a shine or a live update
+function refreshFeedCard(p) {
+  if (!feedOpen()) return;
+  const btn = $('feed-scroll').querySelector(`.shine[data-id="${CSS.escape(p.id)}"]`);
+  if (!btn) return;
+  const liked = data.hasShined(p.id);
+  btn.classList.toggle('on', liked);
+  btn.setAttribute('aria-pressed', String(liked));
+  btn.children[1].textContent = liked ? 'Shined' : 'Shine';
+  btn.querySelector('.shine-count').textContent = (p.likes || 0).toLocaleString();
 }
 
 // GitHub stars change over time: re-check projects not looked at for 6 hours.
@@ -474,6 +664,7 @@ $('btn-random').onclick = () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (feedOpen()) return closeFeed();
   if (!$('settings').classList.contains('hidden')) return $('settings').classList.add('hidden');
   if (!$('account-menu').classList.contains('hidden')) return $('account-menu').classList.add('hidden');
   if (picking) return stopPicking(false);
@@ -493,6 +684,7 @@ function updateStats() {
   $('empty').classList.toggle('hidden', projects.length > 0);
   // nothing to fly to on an empty planet: hide the button rather than show a dead one
   $('btn-random').classList.toggle('hidden', projects.length === 0);
+  $('btn-explore').classList.toggle('hidden', !feedAvailable());
   document.body.classList.toggle('is-empty', projects.length === 0);
 }
 
@@ -589,6 +781,7 @@ $('repo-fetch').onclick = async () => {
   }
 };
 
+$('pitch-input').addEventListener('input', () => ($('pitch-count').textContent = $('pitch-input').value.length));
 ['manual-name', 'manual-desc'].forEach((id) => $(id).addEventListener('input', refreshSubmit));
 
 function renderPreview(p) {
@@ -710,7 +903,7 @@ $('submit').onclick = async () => {
   $('submit').textContent = 'Lighting up…';
   let project;
   try {
-    project = await data.add({ ...info, lat: draft.lat, lng: draft.lng });
+    project = await data.add({ ...info, pitch: $('pitch-input').value.trim(), lat: draft.lat, lng: draft.lng });
   } catch (err) {
     status('loc-status', err.message, 'err');
     return;
@@ -734,6 +927,8 @@ function resetDraft() {
   $('repo-input').value = '';
   $('manual-name').value = '';
   $('manual-desc').value = '';
+  $('pitch-input').value = '';
+  $('pitch-count').textContent = '0';
   $('preview').classList.add('hidden');
   $('manual').classList.add('hidden');
   status('repo-status', '');

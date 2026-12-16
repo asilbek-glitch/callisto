@@ -37,6 +37,9 @@ create table if not exists public.projects (
   checked_at    timestamptz                        -- last time stars were fetched
 );
 
+-- a short pitch written by the owner ("what it is and who it is for"), shown in the feed
+alter table public.projects add column if not exists pitch text not null default '' check (char_length(pitch) <= 200);
+
 create index if not exists projects_owner_idx on public.projects (owner_id);
 create index if not exists projects_checked_idx on public.projects (checked_at nulls first);
 
@@ -77,6 +80,7 @@ begin
   new.created_at     := now();
   new.checked_at     := null;
   -- about 10 km: enough to place a glow, not enough to find a house
+  new.pitch          := btrim(coalesce(new.pitch, ''));
   new.lat            := round(new.lat::numeric, 1);
   new.lng            := round(new.lng::numeric, 1);
 
@@ -178,6 +182,10 @@ drop policy if exists "signed-in people add their own projects" on public.projec
 create policy "signed-in people add their own projects" on public.projects
   for insert to authenticated with check (owner_id = auth.uid());
 
+drop policy if exists "people edit the pitch of their own projects" on public.projects;
+create policy "people edit the pitch of their own projects" on public.projects
+  for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
 drop policy if exists "people remove their own projects" on public.projects;
 create policy "people remove their own projects" on public.projects
   for delete to authenticated using (owner_id = auth.uid());
@@ -195,11 +203,13 @@ drop policy if exists "remove own shines" on public.shines;
 create policy "remove own shines" on public.shines
   for delete to authenticated using (user_id = auth.uid());
 
--- no client may update rows directly: stars and shines only change through the server
+-- no client may change stars, shines or anything else directly: those only change through
+-- the server. The one exception is the pitch of your own project.
 revoke all on public.projects from anon, authenticated;
 revoke all on public.shines from anon, authenticated;
 grant select on public.projects to anon, authenticated;
-grant insert (source, url, name, description, language, avatar, lat, lng) on public.projects to authenticated;
+grant insert (source, url, name, description, pitch, language, avatar, lat, lng) on public.projects to authenticated;
+grant update (pitch) on public.projects to authenticated;
 grant delete on public.projects to authenticated;
 grant select, insert (project_id), delete on public.shines to authenticated;
 

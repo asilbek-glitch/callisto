@@ -225,3 +225,45 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 @media (max-width: 640px) {
   .project-list { max-height: none; overflow: visible; } /* the sheet scrolls, not the list inside it */
 }
+
+/* explore: one project per screen, swipe or scroll to the next */
+.feed { position: fixed; inset: 0; z-index: 35; background: radial-gradient(120% 80% at 50% 0%, rgba(20, 32, 70, 0.9), rgba(3, 6, 14, 0.97) 60%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fadeIn 0.25s ease-out; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.feed-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 18px 26px; pointer-events: none; }
+.feed-bar > * { pointer-events: auto; }
+.feed-title { font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; letter-spacing: 0.01em; }
+.feed-scroll { height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+.feed-scroll::-webkit-scrollbar { display: none; }
+.feed-card { height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; place-items: center; padding: 76px 20px 28px; }
+.feed-inner { width: min(560px, 100%); display: grid; gap: 12px; }
+.feed-media { position: relative; aspect-ratio: 2 / 1; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(135deg, hsl(var(--hue) 55% 28%), hsl(calc(var(--hue) + 60) 60% 16%)); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+.feed-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; background: #fff; }
+.feed-initial { position: absolute; inset: 0; display: grid; place-items: center; font-family: 'Space Grotesk', sans-serif; font-size: 72px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.feed-who { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin-top: 6px; }
+.feed-avatar { width: 26px; height: 26px; border-radius: 8px; object-fit: cover; }
+.feed-name { margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; line-height: 1.15; word-break: break-word; }
+.feed-pitch { margin: 0; font-size: 17px; line-height: 1.5; color: #d8def0; }
+.feed-pitch-none { color: var(--muted); font-style: italic; }
+.feed-inner .proj-meta { font-size: 13px; }
+.feed-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.feed-actions .btn, .feed-actions .shine { padding: 11px 16px; }
+.feed-end { height: 60%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); scroll-snap-align: start; }
+body.feed-open .topbar, body.feed-open .stats, body.feed-open .btn-add, body.feed-open .pin-labels, body.feed-open .country-labels { visibility: hidden; }
+
+/* editing a pitch in the person panel */
+.pitch-edit { list-style: none; display: grid; gap: 8px; padding: 10px; border-radius: 14px; border: 1px solid rgba(124, 196, 255, 0.3); background: rgba(5, 10, 24, 0.5); }
+.pitch-edit textarea { resize: vertical; }
+.pitch-edit-row { display: flex; gap: 8px; align-items: center; }
+.pitch-edit-row .status { flex: 1; margin: 0; }
+.proj-actions { gap: 2px; }
+
+@media (max-width: 640px) {
+  .feed-bar { padding: 14px 16px; }
+  .feed-card { padding: 64px 16px max(16px, env(safe-area-inset-bottom)); overflow: hidden; }
+  .feed-inner { gap: 9px; }
+  .feed-name { font-size: 24px; }
+  .feed-pitch { font-size: 15.5px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  .feed-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+  .feed-actions .btn, .feed-actions .shine { padding: 11px 13px; }
+  .feed-globe .btn-label { display: none; }
+}

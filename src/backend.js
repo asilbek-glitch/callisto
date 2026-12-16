@@ -15,6 +15,7 @@ function fromRow(r) {
     owner: r.repo ? r.repo.split('/')[0] : '',
     avatar: r.avatar,
     description: r.description,
+    pitch: r.pitch || '',
     language: r.language,
     stars: r.source === 'other' ? null : r.stars,
     likes: r.shines,
@@ -34,6 +35,7 @@ function friendly(error) {
   const msg = error?.message || String(error);
   if (error?.code === '23505' || /url_key/.test(msg)) return 'This project is already on the map.';
   if (/avatar_check/.test(msg)) return 'That avatar image is not allowed.';
+  if (/pitch_check/.test(msg)) return 'The pitch can be at most 200 characters.';
   if (/JWT|not authenticated|permission denied/i.test(msg)) return 'Please sign in again.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach the server. Check your connection.';
   return msg;
@@ -125,6 +127,7 @@ export async function createBackend() {
         url: p.url,
         name: p.name,
         description: p.description || '',
+        pitch: p.pitch || '',
         language: p.language || '',
         avatar: p.avatar || '',
         lat: p.lat,
@@ -142,6 +145,12 @@ export async function createBackend() {
     async remove(id) {
       const { error } = await sb.from('projects').delete().eq('id', id);
       if (error) throw new Error(friendly(error));
+    },
+    async setPitch(id, pitch) {
+      if (!user) throw new Error('Sign in with GitHub to edit your project.');
+      const { data, error } = await sb.from('projects').update({ pitch }).eq('id', id).select('id');
+      if (error) throw new Error(friendly(error));
+      if (!data?.length) throw new Error('You can only edit your own projects.');
     },
 
     hasShined(id) {
@@ -203,6 +212,9 @@ function localBackend(reason) {
     },
     async remove(id) {
       local.removeProject(id);
+    },
+    async setPitch(id, pitch) {
+      local.updateProject(id, { pitch });
     },
     hasShined(id) {
       return local.hasLiked(id);

@@ -22,6 +22,7 @@ npm run dev
 - Crowded places: lights that would overlap on screen are grouped into one glow with a count. Clicking a group zooms in until it splits; if the people share the exact same spot, it lists them instead. Pins are drawn in batches, so thousands of projects stay smooth.
 - One pin per project: adding a repository that is already on the map is blocked, with a link to the existing pin.
 - Credibility: each project's tier grows with its GitHub/GitLab stars and its shines (likes), on a log scale. Tiers: New, Rising, Notable, Landmark. A person's light is as big and bright as their top project; Landmarks get a gold ring, and the top 12 people get a name tag.
+- Explore: scroll through projects one at a time, like a video feed, with GitHub's preview image, a short pitch written by the owner (up to 200 characters, editable later), Shine, Open on GitHub and Show on globe. Order: each person's top project first, with every fourth card the newest project not shown yet. The Explore button only appears once 50 people are on the map; add `?preview-feed` to the address to see it earlier.
 - "Add your project": paste a GitHub or GitLab link (details fetched from their public APIs) or any other URL (name and description typed by hand). Then use the browser's location or click on the globe. Coordinates are rounded to about 10 km.
 
 ## Shared map (Supabase)
