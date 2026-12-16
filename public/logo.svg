@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Callisto: a moon with one project glowing on it -->
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#14224e"/>
+      <stop offset="1" stop-color="#04070f"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="34%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#c8e6ff"/>
+      <stop offset="0.3" stop-color="#6aa6f4"/>
+      <stop offset="0.66" stop-color="#2b4fb0"/>
+      <stop offset="1" stop-color="#081230"/>
+    </radialGradient>
+    <radialGradient id="rim" cx="50%" cy="50%" r="50%">
+      <stop offset="0.8" stop-color="#7cc4ff" stop-opacity="0"/>
+      <stop offset="0.84" stop-color="#7cc4ff" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.16" stop-color="#fff0c2"/>
+      <stop offset="0.42" stop-color="#ffd36b" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ffd36b" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="disc"><circle cx="512" cy="512" r="330"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <circle cx="512" cy="512" r="400" fill="url(#rim)"/>
+  <circle cx="512" cy="512" r="330" fill="url(#moon)"/>
+  <!-- craters -->
+  <g clip-path="url(#disc)">
+    <g fill="#0b1a44" opacity="0.22">
+      <circle cx="400" cy="640" r="58"/>
+      <circle cx="660" cy="380" r="34"/>
+      <circle cx="600" cy="700" r="28"/>
+      <circle cx="300" cy="470" r="22"/>
+      <circle cx="730" cy="560" r="40"/>
+    </g>
+    <g fill="none" stroke="#d6ecff" stroke-opacity="0.18" stroke-width="5">
+      <path d="M 352 610 a 58 58 0 0 1 82 -20"/>
+      <path d="M 636 360 a 34 34 0 0 1 46 -8"/>
+      <path d="M 702 535 a 40 40 0 0 1 54 -10"/>
+    </g>
+  </g>
+  <!-- the project light -->
+  <circle cx="565" cy="470" r="130" fill="url(#light)"/>
+  <circle cx="565" cy="470" r="21" fill="#fff"/>
+</svg>
