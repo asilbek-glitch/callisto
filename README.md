@@ -26,13 +26,13 @@ npm run dev
 
 ## Shared map (Supabase)
 
-With Supabase connected, everyone sees the same map: people sign in with GitHub to add projects (up to 10 each) and shine others' projects (once each, never their own). Stars are fetched by the server, and new pins appear live. Setup: [supabase/README.md](supabase/README.md). Without it, the app runs in browser-only mode.
+With Supabase connected, everyone sees the same map: people sign in with GitHub to add their own repositories (up to 10 each) and shine others' projects (once each, never their own). Stars are fetched by the server, and new pins appear live. Setup: [supabase/README.md](supabase/README.md). Without it, the app runs in browser-only mode.
 
 ## Known limits
 
 - In browser-only mode (Supabase not connected), projects and shines are saved in that browser only.
 - Locations are self-reported: the app can't verify where someone really is.
-- Anyone signed in can add a repository they don't own; it is shown without the "Owner verified" mark.
+- On the shared map, for now, people can only add GitHub repositories they own (checked against their GitHub sign-in on the server). Organization repositories, GitLab and other links are not accepted there yet; browser-only mode still takes them.
 
 ## Credits
 

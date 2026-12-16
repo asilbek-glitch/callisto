@@ -29,7 +29,7 @@ async function boot() {
   updateStats();
   $('add-fineprint').textContent =
     data.mode === 'cloud'
-      ? 'Your GitHub username is shown on the pin. Stars are checked by the server within a few minutes.'
+      ? 'For now you can add GitHub repositories you own. Your GitHub username is shown on the pin. Stars are checked by the server within a few minutes.'
       : 'Preview build: projects you add are saved in this browser only.';
   if (data.refreshStarsLocally) refreshStars();
   setupAccount();
@@ -104,7 +104,10 @@ $('signin-go').onclick = () => signIn('add');
 // projects saved in this browser before the shared map existed
 function offerLeftovers() {
   if (data.mode !== 'cloud' || !data.user) return;
-  const left = data.localLeftovers().filter((p) => !projects.some((q) => sameLink(q.url) === sameLink(p.url)));
+  const left = data
+    .localLeftovers()
+    .filter((p) => !projects.some((q) => sameLink(q.url) === sameLink(p.url)))
+    .filter((p) => !ownershipProblem(parseLink(p.url), p));
   if (!left.length) return;
   toast(`${left.length} project${left.length === 1 ? ' is' : 's are'} saved only in this browser.`, '', [
     {
@@ -492,6 +495,11 @@ $('repo-fetch').onclick = async () => {
     return showDuplicate(dup);
   }
 
+  if (link.kind !== 'github' && ownershipProblem(link)) {
+    refreshSubmit();
+    return status('repo-status', ownershipProblem(link), 'err');
+  }
+
   if (link.kind === 'other') {
     status('repo-status', `Not GitHub or GitLab, so add a name and description for ${link.host}.`);
     $('manual').classList.remove('hidden');
@@ -509,10 +517,14 @@ $('repo-fetch').onclick = async () => {
       draft.info = null;
       return showDuplicate(dupAfter);
     }
+    const problem = ownershipProblem(link, draft.info);
+    if (problem) return status('repo-status', problem, 'err');
     status('repo-status', 'Found it.', 'ok');
     renderPreview(draft.info);
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (err instanceof TypeError && data.mode === 'cloud') {
+      status('repo-status', 'Could not reach GitHub from here. Try again in a moment.', 'err');
+    } else if (err instanceof TypeError) {
       // network blocked or offline: let the person fill in the details by hand
       draft.link = { kind: 'other', url: link.url, host: hostOf(link.url) };
       status('repo-status', 'Could not reach the server from here, so add a name and description by hand.', 'err');
@@ -612,7 +624,21 @@ function showDuplicate(existing) {
   el.append(btn);
 }
 
+// For now the shared map only takes GitHub repositories owned by the person adding
+// them. The server checks this too; this just says so before they pick a place.
+function ownershipProblem(link, info) {
+  if (data.mode !== 'cloud' || !link) return '';
+  if (link.kind !== 'github') return 'For now, only GitHub repositories you own can be added.';
+  const login = data.user?.login || '';
+  const owner = info?.owner || link.owner || '';
+  if (login && owner.toLowerCase() !== login.toLowerCase()) {
+    return `You can only add your own repositories (github.com/${login}/…). This one belongs to ${owner}.`;
+  }
+  return '';
+}
+
 function refreshSubmit() {
+  if (ownershipProblem(draft.link, draft.info)) return ($('submit').disabled = true);
   if (draft.link && findExisting(draft.info?.url || draft.link.url)) return ($('submit').disabled = true);
   const hasInfo = draft.info || (draft.link?.kind === 'other' && $('manual-name').value.trim());
   $('submit').disabled = !(hasInfo && draft.lat !== null);

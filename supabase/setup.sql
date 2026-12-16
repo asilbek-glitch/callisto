@@ -81,21 +81,24 @@ begin
   new.lng            := round(new.lng::numeric, 1);
 
   -- derive the repository from the link instead of trusting the browser
-  if new.source = 'github' then
-    new.repo := substring(new.url from '(?i)^https?://(?:www\.)?github\.com/([^/?#]+/[^/?#]+)');
-    new.repo := regexp_replace(coalesce(new.repo, ''), '\.git$', '');
-    if new.repo = '' then
-      raise exception 'That does not look like a GitHub repository link.' using errcode = 'P0001';
-    end if;
-    new.owner_verified := lower(split_part(new.repo, '/', 1)) = lower(login) and login <> '';
-  elsif new.source = 'gitlab' then
-    new.repo := substring(new.url from '(?i)^https?://(?:www\.)?gitlab\.com/([^?#]+?)(?:\.git)?/?(?:[?#].*)?$');
-    new.repo := coalesce(regexp_replace(new.repo, '/-/.*$', ''), '');
-    new.owner_verified := false;
-  else
-    new.repo := '';
-    new.owner_verified := false;
+  if new.source <> 'github' then
+    -- for now only GitHub repositories, where ownership can be checked
+    raise exception 'For now, only GitHub repositories you own can be added.' using errcode = 'P0001';
   end if;
+  new.repo := substring(new.url from '(?i)^https?://(?:www\.)?github\.com/([^/?#]+/[^/?#]+)');
+  new.repo := regexp_replace(coalesce(new.repo, ''), '\.git$', '');
+  if new.repo = '' then
+    raise exception 'That does not look like a GitHub repository link.' using errcode = 'P0001';
+  end if;
+  -- for now the person adding it must own the repository
+  -- (organization repositories are not supported yet)
+  if login = '' then
+    raise exception 'Could not read your GitHub username. Sign out and sign in again.' using errcode = 'P0001';
+  end if;
+  if lower(split_part(new.repo, '/', 1)) <> lower(login) then
+    raise exception 'You can only add your own repositories (github.com/%/...).', login using errcode = 'P0001';
+  end if;
+  new.owner_verified := true;
   return new;
 end;
 $$;
