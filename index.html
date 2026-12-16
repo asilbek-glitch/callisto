@@ -86,32 +86,17 @@
       <p id="map-status" class="status"></p>
     </div>
 
-    <aside id="card" class="card hidden" aria-live="polite">
-      <button class="card-close" id="card-close" aria-label="Close">×</button>
+    <aside id="person" class="card hidden" aria-live="polite">
+      <button class="card-close" id="person-close" aria-label="Close">×</button>
       <div class="card-head">
-        <img id="card-avatar" class="avatar" alt="" />
+        <img id="person-avatar" class="avatar" alt="" />
         <div>
-          <div id="card-owner" class="card-owner"></div>
-          <h2 id="card-name" class="card-name"></h2>
+          <h2 id="person-name" class="card-name"></h2>
+          <div id="person-sub" class="card-owner"></div>
         </div>
       </div>
-      <p id="card-desc" class="card-desc"></p>
-      <div id="card-meta" class="card-meta"></div>
-      <div class="card-trust">
-        <button id="card-shine" class="shine" aria-pressed="false" title="Shine this project">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.85 6.08 6.65.77-4.93 4.53 1.32 6.57L12 17.27l-5.89 3.28 1.32-6.57L2.5 9.45l6.65-.77z"/></svg>
-          <span id="card-shine-label">Shine</span>
-          <span id="card-shine-count" class="shine-count">0</span>
-        </button>
-        <div class="tier">
-          <span id="card-tier" class="tier-name"></span>
-          <span id="card-tier-note" class="tier-note"></span>
-        </div>
-      </div>
-      <div id="card-place" class="card-place"></div>
-      <div id="card-by" class="card-by hidden"></div>
-      <a id="card-link" class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer">Open repository ↗</a>
-      <button id="card-remove" class="btn btn-ghost btn-block btn-small hidden">Remove from this browser</button>
+      <ul id="person-list" class="project-list"></ul>
+      <a id="person-profile" class="btn btn-ghost btn-block btn-small" target="_blank" rel="noopener noreferrer">GitHub profile ↗</a>
     </aside>
 
     <div id="empty" class="empty hidden">
@@ -130,7 +115,7 @@
     <footer class="stats">
       <span id="stat-count">0</span> <em id="stat-count-l">projects</em> glowing
       <span class="sep">·</span>
-      <span id="stat-langs">0</span> <em id="stat-langs-l">languages</em>
+      <span id="stat-people">0</span> <em id="stat-people-l">people</em>
       <span class="sep">·</span>
       <span id="stat-landmarks">0</span> <em id="stat-landmarks-l">landmarks</em>
     </footer>

@@ -25,7 +25,7 @@ async function boot() {
   } catch (err) {
     toast(err.message, 'err');
   }
-  projects.forEach((p) => globe.addPin(p));
+  new Set(projects.map(personKey)).forEach(syncPerson);
   updateStats();
   $('add-fineprint').textContent =
     data.mode === 'cloud'
@@ -44,16 +44,16 @@ async function boot() {
 // ---------- live updates from everyone ----------
 function onLiveChange(ev) {
   if (ev.type === 'delete') {
-    if (!projects.some((p) => p.id === ev.id)) return;
+    const gone = projects.find((p) => p.id === ev.id);
+    if (!gone) return;
     projects = projects.filter((p) => p.id !== ev.id);
-    globe.removePin(ev.id);
-    if (current?.id === ev.id) closeCard();
+    syncPerson(personKey(gone));
     return updateStats();
   }
   const existing = projects.find((p) => p.id === ev.project.id);
   if (existing) return replaceProject({ ...existing, ...ev.project, starsPending: false });
   projects.push(ev.project);
-  globe.addPin(ev.project);
+  syncPerson(personKey(ev.project));
   updateStats();
 }
 
@@ -64,7 +64,7 @@ function setupAccount() {
   renderAccount(data.user);
   data.onAuth((u) => {
     renderAccount(u);
-    if (current) openCard(current, false);
+    if (openKey && people.get(openKey)) renderPerson(people.get(openKey));
     if (u) offerLeftovers();
   });
 }
@@ -122,7 +122,7 @@ function offerLeftovers() {
             data.forgetLocal(p.id);
             if (!projects.some((q) => q.id === added.id)) {
               projects.push(added);
-              globe.addPin(added);
+              syncPerson(personKey(added));
             }
             ok++;
           } catch (err) {
@@ -159,107 +159,178 @@ function toast(text, kind = '', actions = [], ms = 4500) {
   if (ms) toastTimer = setTimeout(() => $('toast').classList.add('hidden'), ms);
 }
 
+// ---------- people: one light per person ----------
+// A person is whoever added the projects (their account on the shared map,
+// or the repository owner in browser-only mode). Their light sits where they
+// added their newest project and is as bright as their best project.
+const people = new Map(); // key -> person currently on the globe
+let openKey = null; // the person whose panel is open
+
+function personKey(p) {
+  if (p.ownerId) return 'u:' + p.ownerId;
+  return 'o:' + String(p.owner || hostOf(p.url)).toLowerCase();
+}
+const byStars = (a, b) => (Number(b.stars) || 0) - (Number(a.stars) || 0) || (b.likes || 0) - (a.likes || 0) || String(a.name).localeCompare(String(b.name));
+
+function buildPerson(key) {
+  const own = projects.filter((p) => personKey(p) === key);
+  if (!own.length) return null;
+  // top project: the most credible (stars and shines); the rest by GitHub stars
+  const top = own.reduce((best, p) => (scoreOf(p) > scoreOf(best) ? p : best));
+  const rest = own.filter((p) => p !== top).sort(byStars);
+  const newest = own.reduce((a, b) => (Date.parse(b.addedAt || 0) > Date.parse(a.addedAt || 0) ? b : a));
+  const login = top.addedBy || top.owner || '';
+  return {
+    id: 'person:' + key,
+    key,
+    login,
+    name: login ? '@' + login : hostOf(top.url),
+    repo: key, // stable colour seed
+    avatar: own.find((p) => p.avatar)?.avatar || '',
+    profile: top.source === 'github' && login ? `https://github.com/${login}` : '',
+    language: top.language,
+    stars: top.stars,
+    likes: top.likes,
+    ownerVerified: top.ownerVerified,
+    lat: newest.lat,
+    lng: newest.lng,
+    place: newest.place,
+    projects: [top, ...rest],
+    top,
+  };
+}
+
+// bring one person's light up to date after their projects changed
+function syncPerson(key) {
+  const before = people.get(key);
+  const after = buildPerson(key);
+  if (!after) {
+    if (before) globe.removePin(before.id);
+    people.delete(key);
+    if (openKey === key) closePerson();
+    return;
+  }
+  people.set(key, after);
+  if (before && before.lat === after.lat && before.lng === after.lng && colorFor(before) === colorFor(after)) {
+    globe.updatePin(after);
+  } else {
+    if (before) globe.removePin(before.id);
+    globe.addPin(after);
+    if (openKey === key) globe.select(after.id);
+  }
+  if (openKey === key) renderPerson(after);
+}
+const personOf = (p) => people.get(personKey(p));
+
 // ---------- hover tooltip ----------
 const tooltip = $('tooltip');
-globe.onHover((p, e, count = 1) => {
-  if (!p) return tooltip.classList.add('hidden');
-  tooltip.innerHTML =
-    count > 1
-      ? `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.name)} <span class="tooltip-more">+${count - 1} more here</span>`
-      : `<span class="dot" style="background:${colorFor(p)}"></span>${esc(p.repo || p.name)}`;
+const countLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+globe.onHover((person, e, count = 1) => {
+  if (!person) return tooltip.classList.add('hidden');
+  const more = count > 1 ? ` <span class="tooltip-more">+${countLabel(count - 1, 'more person', 'more people')} here</span>` : ` <span class="tooltip-more">${countLabel(person.projects.length, 'project', 'projects')}</span>`;
+  tooltip.innerHTML = `<span class="dot" style="background:${colorFor(person)}"></span>${esc(person.name)}${more}`;
   tooltip.style.left = `${e.clientX + 14}px`;
   tooltip.style.top = `${e.clientY + 14}px`;
   tooltip.classList.remove('hidden');
 });
 
-// ---------- project card ----------
-let current = null;
-globe.onClick((p, group) => {
+globe.onClick((person, group) => {
   tooltip.classList.add('hidden');
   if (group) return openGroup(group);
-  p ? openCard(p) : closeCard();
+  person ? openPerson(person) : closePerson();
 });
 
-// several projects in one place: list them, most credible first
+// several people close together: list them, most credible first
 function openGroup(list) {
-  closeCard();
+  closePerson();
   const sorted = [...list].sort((a, b) => scoreOf(b) - scoreOf(a));
   const where = locate ? locate(sorted[0].lat, sorted[0].lng)?.label : null;
-  $('group-title').textContent = `${sorted.length} projects here`;
+  $('group-title').textContent = `${countLabel(sorted.length, 'person', 'people')} here`;
   $('group-sub').textContent = where ? `Near ${where}` : formatCoords(sorted[0].lat, sorted[0].lng);
   $('group-list').innerHTML = sorted
     .map(
-      (p, i) => `<li><button class="group-item" data-i="${i}">
-        <span class="dot" style="background:${colorFor(p)}"></span>
-        <span class="group-name">${esc(p.name)}<span class="group-owner">${esc(p.owner || hostOf(p.url))}</span></span>
-        <span class="group-tier" data-tier="${tierOf(p).id}">${tierOf(p).name}</span>
+      (u, i) => `<li><button class="group-item" data-i="${i}">
+        ${u.avatar ? `<img class="group-avatar" src="${esc(u.avatar)}" alt="" />` : `<span class="dot" style="background:${colorFor(u)}"></span>`}
+        <span class="group-name">${esc(u.name)}<span class="group-owner">${esc(countLabel(u.projects.length, 'project', 'projects'))} · top: ${esc(u.top.name)}</span></span>
+        <span class="group-tier" data-tier="${tierOf(u).id}">${tierOf(u).name}</span>
       </button></li>`
     )
     .join('');
-  $('group-list').querySelectorAll('.group-item').forEach((b) => (b.onclick = () => openCard(sorted[Number(b.dataset.i)], false)));
+  $('group-list').querySelectorAll('.group-item').forEach((b) => (b.onclick = () => openPerson(sorted[Number(b.dataset.i)], false)));
   $('group').classList.remove('hidden');
   document.body.classList.add('sheet-open');
 }
 function closeGroup() {
   $('group').classList.add('hidden');
-  if ($('card').classList.contains('hidden')) document.body.classList.remove('sheet-open');
+  if ($('person').classList.contains('hidden')) document.body.classList.remove('sheet-open');
 }
 $('group-close').onclick = closeGroup;
 
-function openCard(p, fly = true) {
+// ---------- a person's projects ----------
+const STAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.85 6.08 6.65.77-4.93 4.53 1.32 6.57L12 17.27l-5.89 3.28 1.32-6.57L2.5 9.45l6.65-.77z"/></svg>';
+
+function openPerson(person, fly = true) {
   closeGroup();
-  current = p;
-  globe.select(p.id);
-  if (fly) globe.flyTo(p.lat, p.lng);
-
-  const avatar = $('card-avatar');
-  avatar.onerror = () => (avatar.style.display = 'none');
-  avatar.style.display = p.avatar ? '' : 'none';
-  if (p.avatar) avatar.src = p.avatar;
-  $('card-owner').textContent = p.owner || hostOf(p.url);
-  $('card-name').textContent = p.name;
-  $('card-desc').textContent = p.description || 'No description yet.';
-
-  const meta = [];
-  if (p.language) meta.push(`<span class="chip"><span class="dot" style="background:${colorFor(p)}"></span>${esc(p.language)}</span>`);
-  if (typeof p.stars === 'number')
-    meta.push(`<span class="chip" title="Stars on ${p.source === 'gitlab' ? 'GitLab' : 'GitHub'}">${p.stars.toLocaleString()} ${p.source === 'gitlab' ? 'GitLab' : 'GitHub'} stars</span>`);
-  $('card-meta').innerHTML = meta.join('');
-  renderTrust(p);
-
-  renderPlace(p);
-
-  const link = $('card-link');
-  link.href = p.url;
-  link.textContent = p.source === 'github' ? 'Open on GitHub ↗' : p.source === 'gitlab' ? 'Open on GitLab ↗' : 'Open project ↗';
-  const by = $('card-by');
-  by.classList.toggle('hidden', !p.addedBy);
-  by.innerHTML = p.addedBy
-    ? `Added by <strong>@${esc(p.addedBy)}</strong>${p.ownerVerified ? ' <span class="verified" title="The person who added it owns this repository on GitHub">✓ Owner verified</span>' : ''}`
-    : '';
-  const canRemove = data?.canRemove(p);
-  $('card-remove').classList.toggle('hidden', !canRemove);
-  $('card-remove').textContent = data?.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser';
-  $('card').classList.remove('hidden');
+  openKey = person.key;
+  globe.select(person.id);
+  if (fly) globe.flyTo(person.lat, person.lng);
+  renderPerson(person);
+  $('person').classList.remove('hidden');
   document.body.classList.add('sheet-open');
 }
 
-function renderTrust(p) {
-  const liked = data ? data.hasShined(p.id) : false;
-  const btn = $('card-shine');
-  btn.classList.toggle('on', liked);
-  btn.setAttribute('aria-pressed', String(liked));
-  $('card-shine-label').textContent = liked ? 'Shined' : 'Shine';
-  $('card-shine-count').textContent = (p.likes || 0).toLocaleString();
-  const tier = tierOf(p);
-  $('card-tier').textContent = tier.name;
-  $('card-tier').dataset.tier = tier.id;
-  $('card-tier-note').textContent = tier.note;
+function renderPerson(person) {
+  const avatar = $('person-avatar');
+  avatar.onerror = () => (avatar.style.display = 'none');
+  avatar.style.display = person.avatar ? '' : 'none';
+  if (person.avatar && avatar.getAttribute('src') !== person.avatar) avatar.src = person.avatar;
+  $('person-name').textContent = person.name;
+  const country = locate ? locate(person.lat, person.lng)?.label : null;
+  $('person-sub').textContent = [countLabel(person.projects.length, 'project', 'projects'), person.place || country || formatCoords(person.lat, person.lng)].join(' · ');
+  const profile = $('person-profile');
+  profile.classList.toggle('hidden', !person.profile);
+  if (person.profile) profile.href = person.profile;
+
+  $('person-list').innerHTML = person.projects
+    .map((p, i) => {
+      const isTop = i === 0;
+      const tier = tierOf(p);
+      const site = p.source === 'github' ? 'GitHub' : p.source === 'gitlab' ? 'GitLab' : hostOf(p.url);
+      const meta = [];
+      if (p.language) meta.push(`<span><span class="dot" style="background:${colorFor(p)}"></span>${esc(p.language)}</span>`);
+      if (typeof p.stars === 'number') meta.push(`<span title="Stars on ${site}">★ ${p.stars.toLocaleString()}</span>`);
+      if (tier.id !== 'new') meta.push(`<span class="group-tier" data-tier="${tier.id}">${tier.name}</span>`);
+      const liked = data ? data.hasShined(p.id) : false;
+      return `<li class="proj${isTop ? ' top' : ''}">
+        <a class="proj-link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="Open on ${esc(site)}">
+          ${isTop && person.projects.length > 1 ? '<span class="proj-badge">Top project</span>' : ''}
+          <span class="proj-name">${esc(p.name)}<span class="proj-go" aria-hidden="true">↗</span></span>
+          ${p.description ? `<span class="proj-desc">${esc(p.description)}</span>` : ''}
+          ${meta.length ? `<span class="proj-meta">${meta.join('')}</span>` : ''}
+        </a>
+        <div class="proj-actions">
+          <button class="shine shine-sm${liked ? ' on' : ''}" data-id="${esc(p.id)}" aria-pressed="${liked}" title="${liked ? 'Shined' : 'Shine this project'}">${STAR_ICON}<span class="shine-count">${(p.likes || 0).toLocaleString()}</span></button>
+          ${data?.canRemove(p) ? `<button class="proj-remove" data-id="${esc(p.id)}" title="${data.mode === 'cloud' ? 'Remove from the map' : 'Remove from this browser'}">Remove</button>` : ''}
+        </div>
+      </li>`;
+    })
+    .join('');
+  $('person-list').querySelectorAll('.shine').forEach((b) => (b.onclick = () => shine(b.dataset.id)));
+  $('person-list').querySelectorAll('.proj-remove').forEach((b) => (b.onclick = () => askRemove(b.dataset.id)));
 }
 
+function closePerson() {
+  openKey = null;
+  globe.select(null);
+  $('person').classList.add('hidden');
+  if ($('group').classList.contains('hidden')) document.body.classList.remove('sheet-open');
+}
+$('person-close').onclick = closePerson;
+
 let shining = false;
-$('card-shine').onclick = async () => {
-  if (!current || shining) return;
+async function shine(id) {
+  const p = projects.find((x) => x.id === id);
+  if (!p || shining) return;
   if (data.mode === 'cloud' && !data.user) {
     return toast('Sign in with GitHub to shine projects. One shine per person keeps it fair.', '', [
       { label: 'Sign in', primary: true, onClick: () => signIn() },
@@ -267,28 +338,19 @@ $('card-shine').onclick = async () => {
   }
   shining = true;
   try {
-    const { liked, likes } = await data.toggleShine(current);
-    replaceProject({ ...current, likes });
-    const btn = $('card-shine');
-    if (liked) {
-      btn.classList.remove('burst');
-      void btn.offsetWidth; // restart the animation
-      btn.classList.add('burst');
-    }
+    const { liked, likes } = await data.toggleShine(p);
+    replaceProject({ ...p, likes });
+    if (liked) $('person-list').querySelector(`.shine[data-id="${CSS.escape(id)}"]`)?.classList.add('burst');
   } catch (err) {
     toast(err.message, 'err');
   } finally {
     shining = false;
   }
-};
+}
 
 function replaceProject(next) {
   projects = projects.map((p) => (p.id === next.id ? next : p));
-  if (current && current.id === next.id) {
-    current = next;
-    renderTrust(next);
-  }
-  globe.updatePin(next);
+  syncPerson(personKey(next));
   updateStats();
 }
 
@@ -312,11 +374,6 @@ async function refreshStars() {
   }
 }
 
-function renderPlace(p) {
-  const country = locate ? locate(p.lat, p.lng)?.label : null;
-  $('card-place').textContent = `📍 ${[p.place || country, formatCoords(p.lat, p.lng)].filter(Boolean).join(' · ')}`;
-}
-
 // ---------- countries & map style ----------
 let locate = null; // (lat, lng) => country or null, once the data has loaded
 let countriesPromise = null;
@@ -326,7 +383,7 @@ function ensureCountries() {
     countriesPromise = loadCountries(import.meta.env.BASE_URL + 'data/countries-50m.json').then((data) => {
       globe.setMapLayers({ political: paintPolitical(data), lines: paintLines(data), byArea: data.byArea });
       locate = makeLocator(data);
-      if (current) renderPlace(current);
+      if (openKey && people.get(openKey)) renderPerson(people.get(openKey));
       return data;
     });
     countriesPromise.catch(() => (countriesPromise = null)); // allow a retry
@@ -386,24 +443,16 @@ document.addEventListener('click', (e) => {
 });
 applySettings();
 
-function closeCard() {
-  current = null;
-  globe.select(null);
-  $('card').classList.add('hidden');
-  if ($('group').classList.contains('hidden')) document.body.classList.remove('sheet-open');
-}
-
-$('card-close').onclick = closeCard;
-$('card-remove').onclick = () => {
-  if (!current) return;
-  const target = current;
+function askRemove(id) {
+  const target = projects.find((p) => p.id === id);
+  if (!target) return;
   if (data.mode !== 'cloud') return removeProject(target);
   // ask inside the page: browser confirm dialogs are blocked in some places
   toast(`Remove “${target.name}” from the map for everyone?`, '', [
     { label: 'Remove', primary: true, onClick: () => removeProject(target) },
     { label: 'Cancel' },
   ], 0);
-};
+}
 
 async function removeProject(target) {
   try {
@@ -411,16 +460,16 @@ async function removeProject(target) {
   } catch (err) {
     return toast(err.message, 'err');
   }
-  globe.removePin(target.id);
   projects = projects.filter((p) => p.id !== target.id);
+  syncPerson(personKey(target));
   updateStats();
-  if (current?.id === target.id) closeCard();
 }
 
 $('btn-random').onclick = () => {
-  if (!projects.length) return;
-  const others = projects.filter((p) => p !== current);
-  openCard(others[Math.floor(Math.random() * others.length)] || projects[0]);
+  const all = [...people.values()];
+  if (!all.length) return;
+  const others = all.filter((u) => u.key !== openKey);
+  openPerson(others[Math.floor(Math.random() * others.length)] || all[0]);
 };
 
 document.addEventListener('keydown', (e) => {
@@ -429,17 +478,17 @@ document.addEventListener('keydown', (e) => {
   if (!$('account-menu').classList.contains('hidden')) return $('account-menu').classList.add('hidden');
   if (picking) return stopPicking(false);
   if (!$('modal').classList.contains('hidden')) return closeModal();
-  closeCard();
+  closePerson();
   closeGroup();
 });
 
 function updateStats() {
   $('stat-count').textContent = projects.length;
-  $('stat-langs').textContent = new Set(projects.map((p) => p.language).filter(Boolean)).size;
+  $('stat-people').textContent = people.size;
   $('stat-landmarks').textContent = projects.filter((p) => tierOf(p).id === 'landmark').length;
   const plural = (id, one, many) => ($(id + '-l').textContent = Number($(id).textContent) === 1 ? one : many);
   plural('stat-count', 'project', 'projects');
-  plural('stat-langs', 'language', 'languages');
+  plural('stat-people', 'person', 'people');
   plural('stat-landmarks', 'landmark', 'landmarks');
   $('empty').classList.toggle('hidden', projects.length > 0);
   // nothing to fly to on an empty planet: hide the button rather than show a dead one
@@ -454,7 +503,8 @@ let picking = false;
 $('empty-add').onclick = () => $('btn-add').click();
 $('btn-add').onclick = () => {
   if (!data) return;
-  closeCard();
+  closePerson();
+  closeGroup();
   const needsSignIn = data.mode === 'cloud' && !data.user;
   $('signin-step').classList.toggle('hidden', !needsSignIn);
   $('add-form').classList.toggle('hidden', needsSignIn);
@@ -619,7 +669,7 @@ function showDuplicate(existing) {
   btn.textContent = 'Show it';
   btn.onclick = () => {
     closeModal();
-    openCard(existing);
+    if (personOf(existing)) openPerson(personOf(existing));
   };
   el.append(btn);
 }
@@ -671,12 +721,12 @@ $('submit').onclick = async () => {
   // a live update may already have added it
   if (!projects.some((p) => p.id === project.id)) {
     projects.push(project);
-    globe.addPin(project);
+    syncPerson(personKey(project));
   }
   updateStats();
   closeModal();
   resetDraft();
-  openCard(project);
+  if (personOf(project)) openPerson(personOf(project));
 };
 
 function resetDraft() {
