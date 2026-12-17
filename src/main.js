@@ -36,6 +36,7 @@ async function boot() {
         ? `Couldn't reach the shared map (${data.detail}), so projects you add are saved in this browser only.`
         : 'Preview build: projects you add are saved in this browser only.';
   if (data.refreshStarsLocally) refreshStars();
+  if (offline()) warnOffline();
   setupAccount();
   data.subscribe(onLiveChange);
   // returning from GitHub sign-in: carry on with what the person was doing
@@ -926,8 +927,20 @@ const draft = { info: null, link: null, lat: null, lng: null };
 let picking = false;
 
 $('empty-add').onclick = () => $('btn-add').click();
+// The shared map is set up but couldn't be reached (slow connection, an ad
+// blocker, a network that blocks it). Say so, rather than quietly saving
+// projects in this browser where nobody else will ever see them.
+const offline = () => data?.mode === 'local' && data.reason === 'unreachable';
+function warnOffline() {
+  toast(`Can't reach the shared map right now, so other people's lights aren't showing and projects can't be added. Check your connection or turn off ad blockers for this site, then retry.`, 'err', [
+    { label: 'Retry', primary: true, onClick: () => location.reload() },
+    { label: 'Close' },
+  ], 0);
+}
+
 $('btn-add').onclick = () => {
   if (!data) return;
+  if (offline()) return warnOffline();
   closePerson();
   closeGroup();
   const needsSignIn = data.mode === 'cloud' && !data.user;

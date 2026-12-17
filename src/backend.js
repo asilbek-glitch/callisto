@@ -58,7 +58,7 @@ export async function createBackend() {
   // (e.g. a page that blocks outside connections falls back to local mode)
   try {
     const check = sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within 10 seconds')), 10000));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within 15 seconds')), 15000));
     const { error, status } = await Promise.race([check, timeout]);
     if (error) throw Object.assign(new Error(error.message || error.code || 'no details'), { status });
   } catch (err) {
