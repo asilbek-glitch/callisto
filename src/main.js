@@ -36,7 +36,12 @@ async function boot() {
         ? `Couldn't reach the shared map (${data.detail}), so projects you add are saved in this browser only.`
         : 'Preview build: projects you add are saved in this browser only.';
   if (data.refreshStarsLocally) refreshStars();
-  if (offline()) warnOffline();
+  if (offline()) {
+    warnOffline();
+    data.whenReachable?.(() =>
+      toast('The shared map is reachable again.', 'ok', [{ label: 'Reload', primary: true, onClick: () => location.reload() }], 0)
+    );
+  }
   setupAccount();
   data.subscribe(onLiveChange);
   // returning from GitHub sign-in: carry on with what the person was doing
@@ -993,7 +998,10 @@ $('empty-add').onclick = () => $('btn-add').click();
 // projects in this browser where nobody else will ever see them.
 const offline = () => data?.mode === 'local' && data.reason === 'unreachable';
 function warnOffline() {
-  toast(`Can't reach the shared map right now, so other people's lights aren't showing and projects can't be added. Check your connection or turn off ad blockers for this site, then retry.`, 'err', [
+  const blocked = /blocking/.test(data.detail || '');
+  toast(`Can't reach the shared map right now, so other people's lights aren't showing and projects can't be added. ${
+    blocked ? 'Your internet works, but this network seems to block our database. Try switching between Wi-Fi and mobile data, or turn off ad blockers or a VPN.' : 'Check your connection or turn off ad blockers for this site.'
+  } We'll keep trying in the background. (${data.detail || 'no details'})`, 'err', [
     { label: 'Retry', primary: true, onClick: () => location.reload() },
     { label: 'Close' },
   ], 0);

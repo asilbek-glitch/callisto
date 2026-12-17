@@ -41,6 +41,62 @@ function friendly(error) {
   return msg;
 }
 
+async function reachable(sb, ms) {
+  const check = sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer within ${ms / 1000} seconds`)), ms));
+  const { error, status } = await Promise.race([check, timeout]);
+  if (error) throw Object.assign(new Error(error.message || error.code || 'no details'), { status });
+}
+
+// is it the whole internet, or only our database?
+async function githubWorks() {
+  try {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 6000);
+    const res = await fetch('https://api.github.com/zen', { signal: ctl.signal, cache: 'no-store' });
+    return res.status > 0;
+  } catch {
+    return false;
+  }
+}
+
+// keep trying quietly in the background; tell the page once it works
+function watchUntilReachable(sb, fn) {
+  let stopped = false;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      await reachable(sb, 15000);
+      if (!stopped) fn();
+      return;
+    } catch {}
+    setTimeout(tick, 20000);
+  };
+  setTimeout(tick, 20000);
+  return () => (stopped = true);
+}
+
+// Failures can't be sent while the database is unreachable, so keep the last
+// few in this browser and send them the next time it works (signed in only).
+const CONN_KEY = 'callisto.connfail.v1';
+function rememberConnectionFailure(detail) {
+  try {
+    const list = JSON.parse(localStorage.getItem(CONN_KEY) || '[]');
+    const net = navigator.connection?.effectiveType ? `, ${navigator.connection.effectiveType}` : '';
+    list.push(`${new Date().toISOString().slice(0, 16)}Z${net}: ${detail}`);
+    localStorage.setItem(CONN_KEY, JSON.stringify(list.slice(-10)));
+  } catch {}
+}
+function takeConnectionFailures() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CONN_KEY) || '[]');
+    localStorage.removeItem(CONN_KEY);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
 export async function createBackend() {
   if (!configured) return localBackend('not-configured');
 
@@ -48,24 +104,36 @@ export async function createBackend() {
   try {
     ({ createClient } = await import('@supabase/supabase-js'));
   } catch {
-    return localBackend('unreachable');
+    rememberConnectionFailure('could not load the database code from the site');
+    return localBackend('unreachable', 'part of the site did not load');
   }
   const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, detectSessionInUrl: true, flowType: 'pkce' },
   });
 
-  // make sure the server answers before committing to cloud mode
-  // (e.g. a page that blocks outside connections falls back to local mode)
-  try {
-    const check = sb.from('projects').select('id', { head: true, count: 'exact' }).limit(1);
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('no answer within 15 seconds')), 15000));
-    const { error, status } = await Promise.race([check, timeout]);
-    if (error) throw Object.assign(new Error(error.message || error.code || 'no details'), { status });
-  } catch (err) {
-    // say why, so a setup problem can be told apart from being offline
-    const detail = err.status ? `the server answered ${err.status}${err.status === 404 ? ': the projects table is missing, run setup.sql' : ''}` : err.message || 'no answer';
+  // make sure the server answers before committing to cloud mode. Mobile
+  // networks drop the odd request, so one failure isn't enough: try again.
+  let lastErr = null;
+  for (const wait of [12000, 15000]) {
+    try {
+      await reachable(sb, wait);
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (err.status) break; // the server answered: retrying won't change it
+    }
+  }
+  if (lastErr) {
+    const err = lastErr;
+    // say why, so a setup problem can be told apart from a network problem
+    let detail = err.status ? `the server answered ${err.status}${err.status === 404 ? ': the projects table is missing, run setup.sql' : ''}` : err.message || 'no answer';
+    if (!err.status) detail += (await githubWorks()) ? '; GitHub works, so this network may be blocking supabase.co' : '; GitHub also unreachable, so likely no internet';
     console.warn('Callisto: shared map not available, using this browser only.', detail, err);
-    return localBackend('unreachable', detail);
+    rememberConnectionFailure(detail);
+    const backend = localBackend('unreachable', detail);
+    backend.whenReachable = (fn) => watchUntilReachable(sb, fn);
+    return backend;
   }
 
   let user = null;
@@ -88,11 +156,19 @@ export async function createBackend() {
   const { data: sess } = await sb.auth.getSession();
   user = toUser(sess.session?.user);
   await loadMyShines();
+  // earlier visits that couldn't connect: tell the owner now that we can
+  function sendConnectionFailures() {
+    if (!user) return;
+    const list = takeConnectionFailures();
+    if (list.length) sb.from('add_failures').insert(list.map((e) => ({ url: 'connection', stage: 'other', error: e.slice(0, 300) }))).then(() => {}, () => {});
+  }
+  sendConnectionFailures();
   sb.auth.onAuthStateChange(async (_event, session) => {
     const next = toUser(session?.user);
     if (next?.id === user?.id) return;
     user = next;
     await loadMyShines();
+    sendConnectionFailures();
     authListeners.forEach((fn) => fn(user));
   });
 
