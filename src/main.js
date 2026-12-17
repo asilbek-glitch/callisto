@@ -223,8 +223,12 @@ function buildPerson(key) {
     stars: top.stars,
     likes: top.likes,
     ownerVerified: top.ownerVerified,
+    // where they said they are; lat/lng below is where their light is drawn (see layoutCell)
+    homeLat: newest.lat,
+    homeLng: newest.lng,
     lat: newest.lat,
     lng: newest.lng,
+    since: Math.min(...own.map((p) => Date.parse(p.addedAt || 0) || 0)),
     place: newest.place,
     projects: [top, ...rest],
     top,
@@ -236,22 +240,60 @@ function syncPerson(key) {
   const before = people.get(key);
   const after = buildPerson(key);
   if (!after) {
-    if (before) globe.removePin(before.id);
     people.delete(key);
+    if (before) {
+      globe.removePin(before.id);
+      drawn.delete(key);
+      layoutCell(cellOf(before));
+    }
     if (openKey === key) closePerson();
     refreshCountry();
     return;
   }
   people.set(key, after);
-  if (before && before.lat === after.lat && before.lng === after.lng && colorFor(before) === colorFor(after)) {
-    globe.updatePin(after);
-  } else {
-    if (before) globe.removePin(before.id);
-    globe.addPin(after);
-    if (openKey === key) globe.select(after.id);
-  }
+  if (before && cellOf(before) !== cellOf(after)) layoutCell(cellOf(before));
+  layoutCell(cellOf(after), key);
   if (openKey === key) renderPerson(after);
   refreshCountry();
+}
+
+// Locations are rounded to ~10 km, so people in the same city often share the
+// exact same point and could never be told apart, however far you zoom. Give
+// each of them their own spot on a small spiral (about 3 km apart) around it.
+// Order is by who arrived first, so existing lights don't move when someone joins.
+const SPREAD_KM = 1.7;
+const cellOf = (u) => `${Math.round(u.homeLat * 10) / 10},${Math.round(u.homeLng * 10) / 10}`;
+const drawn = new Map(); // key -> what the globe currently shows for that person
+
+function layoutCell(cell, changedKey = null) {
+  const members = [...people.values()]
+    .filter((u) => cellOf(u) === cell)
+    .sort((a, b) => a.since - b.since || (a.key < b.key ? -1 : 1));
+  members.forEach((u, i) => {
+    if (members.length > 1) {
+      const r = (SPREAD_KM * Math.sqrt(i + 0.5)) / 111.2; // degrees of latitude
+      const a = i * 2.399963; // golden angle: evenly filled, no lines
+      u.lat = u.homeLat + r * Math.sin(a);
+      u.lng = u.homeLng + (r * Math.cos(a)) / Math.max(0.2, Math.cos((u.homeLat * Math.PI) / 180));
+    } else {
+      u.lat = u.homeLat;
+      u.lng = u.homeLng;
+    }
+    drawPin(u, u.key === changedKey);
+  });
+}
+
+function drawPin(u, changed) {
+  const was = drawn.get(u.key);
+  const color = colorFor(u);
+  if (was && was.lat === u.lat && was.lng === u.lng && was.color === color) {
+    if (changed) globe.updatePin(u);
+    return;
+  }
+  if (was) globe.removePin(u.id);
+  globe.addPin(u);
+  drawn.set(u.key, { lat: u.lat, lng: u.lng, color });
+  if (openKey === u.key) globe.select(u.id);
 }
 const personOf = (p) => people.get(personKey(p));
 
@@ -278,9 +320,9 @@ globe.onClick((person, group) => {
 function openGroup(list) {
   closePerson();
   const sorted = [...list].sort((a, b) => scoreOf(b) - scoreOf(a));
-  const where = locate ? locate(sorted[0].lat, sorted[0].lng)?.label : null;
+  const where = (countryOf(sorted[0]) || locate?.(sorted[0].lat, sorted[0].lng))?.label || null;
   $('group-title').textContent = `${countLabel(sorted.length, 'person', 'people')} here`;
-  $('group-sub').textContent = where ? `Near ${where}` : formatCoords(sorted[0].lat, sorted[0].lng);
+  $('group-sub').textContent = where ? `Near ${where}` : formatCoords(sorted[0].homeLat, sorted[0].homeLng);
   $('group-list').innerHTML = sorted
     .map(
       (u, i) => `<li><button class="group-item" data-i="${i}">
@@ -321,7 +363,7 @@ function renderPerson(person) {
   $('person-name').textContent = person.name;
   const country = countryOf(person);
   $('person-sub').innerHTML = `${esc(countLabel(person.projects.length, 'project', 'projects'))} · ${
-    country && !countryOpen() ? `<button class="linklike" id="person-country" title="See ${esc(country.label)} on its own map">${esc(country.label)} →</button>` : esc(person.place || country?.label || formatCoords(person.lat, person.lng))
+    country && !countryOpen() ? `<button class="linklike" id="person-country" title="See ${esc(country.label)} on its own map">${esc(country.label)} →</button>` : esc(person.place || country?.label || formatCoords(person.homeLat, person.homeLng))
   }`;
   $('person-country')?.addEventListener('click', () => showCountry(country));
   const profile = $('person-profile');
@@ -612,7 +654,7 @@ function countryAt(lat, lng) {
   countryCache.set(key, found);
   return found;
 }
-const countryOf = (person) => countryAt(person.lat, person.lng);
+const countryOf = (person) => countryAt(person.homeLat, person.homeLng);
 
 function countryTotals() {
   const totals = new Map();
