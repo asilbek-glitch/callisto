@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Callisto — projects from around the world</title>
     <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-    <meta name="claude:search" content="An interactive 3D globe of planet Earth with a live day and night side, where projects people add glow as coloured pins at the place they were made. The more stars and shines (likes) a project earns, the bigger and brighter it glows. Click a glow to see the project, shine it, or open its repository, or add your own by pasting a link and picking a spot on the globe. Dark space background with glassy panels." />
+    <meta name="claude:search" content="An interactive 3D globe of planet Earth with a live day and night side, where projects people add glow as coloured pins at the place they were made. The more stars and shines (likes) a project earns, the bigger and brighter it glows. Click a glow to see the project, shine it, or open its repository, or add your own by pasting a link and sharing your location. Dark space background with glassy panels." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -60,6 +60,7 @@
 
     <div id="account-menu" class="settings account-menu hidden" role="menu">
       <p class="account-who">Signed in as <strong id="account-login"></strong></p>
+      <button id="btn-menu-add" class="btn btn-primary btn-block btn-small" role="menuitem">Add your project</button>
       <button id="btn-signout" class="btn btn-ghost btn-block btn-small" role="menuitem">Sign out</button>
     </div>
 
@@ -203,11 +204,6 @@
       <span id="stat-landmarks">0</span> <em id="stat-landmarks-l">landmarks</em>
     </footer>
 
-    <div id="pick-hint" class="pick-hint hidden">
-      Click anywhere on the globe to place your project
-      <button id="pick-cancel" class="btn btn-ghost btn-small">Cancel</button>
-    </div>
-
     <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-box">
         <button class="card-close" id="modal-close" aria-label="Close">×</button>
@@ -221,7 +217,10 @@
 
         <div id="add-form">
 
-        <label class="label" for="repo-input">1 · Link to your project</label>
+        <p id="add-welcome" class="add-welcome hidden"></p>
+
+        <label class="label" for="repo-input">1 · Which project?</label>
+        <div id="my-repos" class="my-repos hidden"></div>
         <div class="row">
           <input id="repo-input" class="input" placeholder="github.com/owner/repo  ·  gitlab.com/…  ·  any URL" autocomplete="off" />
           <button id="repo-fetch" class="btn btn-ghost">Fetch</button>
@@ -240,11 +239,8 @@
         <p class="status"><span id="pitch-count">0</span>/200 · Optional. Shown when people scroll through projects.</p>
 
         <label class="label">3 · Where are you building it?</label>
-        <div class="row">
-          <button id="loc-geo" class="btn btn-ghost">Use my location</button>
-          <button id="loc-pick" class="btn btn-ghost">Pick on globe</button>
-        </div>
-        <p id="loc-status" class="status">Location is rounded to about 10&nbsp;km. Your exact position is never stored.</p>
+        <button id="loc-geo" class="btn btn-ghost btn-block btn-loc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Use my location</span></button>
+        <p id="loc-status" class="status">If your browser won't share your location, we use your approximate area from your internet connection instead. Rounded to about 10&nbsp;km, so your exact position is never stored.</p>
 
         <button id="submit" class="btn btn-primary btn-block" disabled>Light it up ✦</button>
         <p id="add-fineprint" class="fineprint">Preview build: projects you add are saved in this browser only.</p>

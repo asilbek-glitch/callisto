@@ -27,7 +27,8 @@ npm run dev
 - Failed adds by signed-in people are recorded privately (`add_failures` table) so the owner can see why someone couldn't add a project.
 - First visit: a short "What is this?" card; click the Callisto name to see it again.
 - Explore: scroll through projects one at a time, like a video feed, with GitHub's preview image, a short pitch written by the owner (up to 200 characters, editable later), Shine, Open on GitHub and Show on globe. Order: each person's top project first, with every fourth card the newest project not shown yet. The Explore button only appears once 50 people are on the map; add `?preview-feed` to the address to see it earlier.
-- "Add your project": paste a GitHub or GitLab link (details fetched from their public APIs) or any other URL (name and description typed by hand). Then use the browser's location or click on the globe. Coordinates are rounded to about 10 km.
+- "Add your project": paste a GitHub or GitLab link (details fetched from their public APIs) or any other URL (name and description typed by hand). Signed-in people can tap one of their own public repositories instead of pasting. Location comes from the browser; if that's blocked (or in in-app browsers like Telegram's), the approximate area from the internet connection is used (get.geojs.io, then ipapi.co). There is no free choice of spot on the globe. Coordinates are rounded to about 10 km.
+- After signing in with GitHub, someone without a light is taken straight to the add form.
 
 ## Shared map (Supabase)
 
@@ -36,7 +37,7 @@ With Supabase connected, everyone sees the same map: people sign in with GitHub 
 ## Known limits
 
 - In browser-only mode (Supabase not connected), projects and shines are saved in that browser only.
-- Locations are self-reported: the app can't verify where someone really is.
+- Locations aren't verified: a VPN or a faked browser location still moves a light. Removing the globe picker only makes it harder.
 - On the shared map, for now, people can only add GitHub repositories they own (checked against their GitHub sign-in on the server). Organization repositories, GitLab and other links are not accepted there yet; browser-only mode still takes them.
 
 ## Credits

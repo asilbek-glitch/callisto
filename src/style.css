@@ -66,7 +66,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .sep { margin: 0 8px; opacity: 0.5; }
 
 /* pick mode */
-.pick-hint { position: fixed; z-index: 30; left: 50%; bottom: 36px; transform: translateX(-50%); background: var(--glass-strong); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 999px; padding: 8px 8px 8px 18px; display: flex; gap: 14px; align-items: center; font-size: 14px; box-shadow: 0 0 40px rgba(124, 196, 255, 0.2); }
 
 /* modal */
 .modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(2, 4, 10, 0.45); backdrop-filter: blur(3px); }
@@ -328,3 +327,15 @@ body.intro-open .empty { display: none; }
   body.intro-open .btn-add { display: none; }
   .actions { gap: 6px; }
 }
+
+/* add form: welcome line, the person's own repos, one location button */
+.add-welcome { margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: rgba(124, 196, 255, 0.1); border: 1px solid rgba(124, 196, 255, 0.25); color: #dce6ff; font-size: 14px; line-height: 1.5; }
+.my-repos { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.my-repos .hint { width: 100%; color: var(--muted, #8f9bbd); font-size: 12.5px; margin: 0 0 2px; }
+.my-repos .hint a { color: #9fd0ff; }
+.repo-chip { font: inherit; font-size: 13px; color: #dce6ff; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-chip:hover, .repo-chip:focus-visible { background: rgba(124, 196, 255, 0.15); border-color: rgba(124, 196, 255, 0.5); }
+.repo-chip.on { background: rgba(124, 196, 255, 0.22); border-color: #7cc4ff; color: #fff; }
+.repo-chip .star { opacity: 0.6; margin-left: 4px; }
+.btn-loc { justify-content: center; gap: 8px; }
+.account-menu #btn-menu-add { margin-bottom: 8px; }

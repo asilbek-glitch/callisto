@@ -42,13 +42,13 @@ async function boot() {
   // returning from GitHub sign-in: carry on with what the person was doing
   const intent = sessionStorage.getItem('callisto.intent');
   sessionStorage.removeItem('callisto.intent');
-  if (intent === 'add' && data.user) $('btn-add').click();
+  if (intent && data.mode === 'cloud') afterSignIn(intent);
   offerLeftovers();
   let seen = false;
   try {
     seen = localStorage.getItem(INTRO_KEY) === '1';
   } catch {}
-  if (!seen && intent !== 'add') openIntro();
+  if (!seen && !intent) openIntro();
 }
 
 // ---------- live updates from everyone ----------
@@ -89,8 +89,8 @@ function renderAccount(u) {
   $('account-login').textContent = u ? `@${u.login}` : '';
 }
 
-async function signIn(intent) {
-  if (intent) sessionStorage.setItem('callisto.intent', intent);
+async function signIn(intent = 'signin') {
+  sessionStorage.setItem('callisto.intent', intent);
   try {
     await data.signIn(); // leaves the page for GitHub and comes back signed in
   } catch (err) {
@@ -110,6 +110,27 @@ $('btn-signout').onclick = async () => {
   toast('Signed out.');
 };
 $('signin-go').onclick = () => signIn('add');
+$('btn-menu-add').onclick = () => {
+  $('account-menu').classList.add('hidden');
+  openAdd();
+};
+
+// Back from GitHub: people used to land on the globe with no idea what to do
+// next, so take anyone without a light straight to the add form.
+function afterSignIn(intent) {
+  if (!data.user) {
+    return toast(`Sign-in with GitHub didn't finish. Please try again.`, 'err', [
+      { label: 'Sign in', primary: true, onClick: () => signIn(intent) },
+      { label: 'Close' },
+    ], 0);
+  }
+  const hasLight = projects.some((p) => p.ownerId === data.user.id);
+  if (intent === 'add' || !hasLight) return openAdd({ welcome: true });
+  toast(`Signed in as @${data.user.login}.`, 'ok', [
+    { label: 'Add another project', primary: true, onClick: () => openAdd() },
+    { label: 'Close' },
+  ]);
+}
 
 // projects saved in this browser before the shared map existed
 function offerLeftovers() {
@@ -900,7 +921,6 @@ document.addEventListener('keydown', (e) => {
   if (countryOpen() && $('person').classList.contains('hidden') && $('group').classList.contains('hidden')) return closeCountry();
   if (!$('settings').classList.contains('hidden')) return $('settings').classList.add('hidden');
   if (!$('account-menu').classList.contains('hidden')) return $('account-menu').classList.add('hidden');
-  if (picking) return stopPicking(false);
   if (!$('modal').classList.contains('hidden')) return closeModal();
   closePerson();
   closeGroup();
@@ -924,7 +944,6 @@ function updateStats() {
 
 // ---------- add project ----------
 const draft = { info: null, link: null, lat: null, lng: null };
-let picking = false;
 
 $('empty-add').onclick = () => $('btn-add').click();
 // The shared map is set up but couldn't be reached (slow connection, an ad
@@ -938,7 +957,9 @@ function warnOffline() {
   ], 0);
 }
 
-$('btn-add').onclick = () => {
+$('btn-add').onclick = () => openAdd();
+
+function openAdd({ welcome = false } = {}) {
   if (!data) return;
   if (offline()) return warnOffline();
   closePerson();
@@ -946,9 +967,84 @@ $('btn-add').onclick = () => {
   const needsSignIn = data.mode === 'cloud' && !data.user;
   $('signin-step').classList.toggle('hidden', !needsSignIn);
   $('add-form').classList.toggle('hidden', needsSignIn);
+  const login = data.user?.login;
+  $('add-welcome').classList.toggle('hidden', !(welcome && login));
+  if (welcome && login) {
+    $('add-welcome').innerHTML = `<strong>Welcome, @${esc(login)}!</strong> You're signed in. Three quick steps to light up: choose one of your repositories, add a sentence about it, then share your location.`;
+  }
+  if (login) {
+    $('repo-input').placeholder = `github.com/${login}/your-repo`;
+    showMyRepos(login);
+  }
   $('modal').classList.remove('hidden');
   setTimeout(() => (needsSignIn ? $('signin-go') : $('repo-input')).focus(), 50);
-};
+}
+
+// The signed-in person's own public repositories, so they can tap one rather
+// than work out which link is allowed.
+const myRepos = new Map(); // login -> Promise<repos | null>
+function loadMyRepos(login) {
+  if (!myRepos.has(login)) {
+    myRepos.set(
+      login,
+      fetch(`https://api.github.com/users/${encodeURIComponent(login)}/repos?type=owner&sort=pushed&per_page=100`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((list) => {
+          if (!Array.isArray(list)) myRepos.delete(login); // try again next time
+          return Array.isArray(list) ? list : null;
+        })
+    );
+  }
+  return myRepos.get(login);
+}
+
+async function showMyRepos(login) {
+  const box = $('my-repos');
+  const list = await loadMyRepos(login);
+  if (data.user?.login !== login) return;
+  if (!list) return box.classList.add('hidden'); // GitHub unreachable or rate-limited: the link box still works
+  const own = list.filter((r) => !r.fork && !r.archived && !r.private);
+  const open = own
+    .filter((r) => !findExisting(r.html_url))
+    .sort((a, b) => b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at))
+    .slice(0, 10);
+  let html;
+  if (!own.length) {
+    html = `<p class="hint">You don't have any public repositories on GitHub yet. Create one at <a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a> (set it to Public), push your project, then come back here.</p>`;
+  } else if (!open.length) {
+    html = `<p class="hint">All your public repositories are already on the map.</p>`;
+  } else {
+    html =
+      `<p class="hint">Tap one of your repositories, or paste a link below:</p>` +
+      open
+        .map(
+          (r) =>
+            `<button type="button" class="repo-chip" data-url="${esc(r.html_url)}" title="${esc(r.description || r.name)}">${esc(r.name)}${
+              r.stargazers_count ? `<span class="star">★ ${r.stargazers_count}</span>` : ''
+            }</button>`
+        )
+        .join('');
+  }
+  box.innerHTML = html;
+  box.classList.remove('hidden');
+  markChosenRepo();
+}
+
+$('my-repos').addEventListener('click', (e) => {
+  const chip = e.target.closest('.repo-chip');
+  if (!chip) return;
+  $('repo-input').value = chip.dataset.url;
+  $('repo-input').dispatchEvent(new Event('input'));
+  $('repo-fetch').click();
+});
+
+function markChosenRepo() {
+  const now = sameLink($('repo-input').value.trim() || 'x');
+  $('my-repos').querySelectorAll('.repo-chip').forEach((c) => c.classList.toggle('on', sameLink(c.dataset.url) === now));
+}
 $('modal-close').onclick = closeModal;
 $('modal').addEventListener('click', (e) => e.target === $('modal') && closeModal());
 
@@ -965,6 +1061,7 @@ function status(id, text, kind = '') {
 $('repo-input').addEventListener('keydown', (e) => e.key === 'Enter' && $('repo-fetch').click());
 $('repo-input').addEventListener('input', () => {
   draft.info = null;
+  markChosenRepo();
   $('preview').classList.add('hidden');
   $('manual').classList.add('hidden');
   refreshSubmit();
@@ -1061,39 +1158,72 @@ const round1 = (x) => Math.round(x * 10) / 10;
 function setLocation(lat, lng, how) {
   draft.lat = round1(lat);
   draft.lng = round1(lng);
-  const country = locate ? locate(lat, lng)?.label : null;
+  const country = (countryAt(draft.lat, draft.lng) || locate?.(lat, lng))?.label || null;
   status('loc-status', `${how}: ${[country, formatCoords(draft.lat, draft.lng)].filter(Boolean).join(' · ')} (rounded to ~10 km)`, 'ok');
   refreshSubmit();
 }
 
-$('loc-geo').onclick = () => {
-  if (!navigator.geolocation) return status('loc-status', 'Your browser does not share location. Use “Pick on globe”.', 'err');
-  status('loc-status', 'Asking your browser…');
-  navigator.geolocation.getCurrentPosition(
-    (pos) => setLocation(pos.coords.latitude, pos.coords.longitude, 'Your location'),
-    () => status('loc-status', 'Location was blocked or unavailable. Use “Pick on globe”.', 'err'),
-    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
-  );
-};
+const LOC_HINT = $('loc-status').textContent;
 
-$('loc-pick').onclick = () => {
-  picking = true;
-  $('modal').classList.add('hidden');
-  $('pick-hint').classList.remove('hidden');
-  globe.setAutoRotate(false);
-  globe.setGlobeClick(({ lat, lng }) => {
-    setLocation(lat, lng, 'Picked');
-    stopPicking(true);
-  });
-};
-$('pick-cancel').onclick = () => stopPicking(false);
-
-function stopPicking() {
-  picking = false;
-  globe.setGlobeClick(null);
-  $('pick-hint').classList.add('hidden');
-  $('modal').classList.remove('hidden');
+// Approximate area from the internet connection, for when the browser won't
+// share a position (blocked, location services off, in-app browsers such as
+// Telegram's). City-level at best, and a VPN moves it.
+async function approxLocation() {
+  const sources = [
+    ['https://get.geojs.io/v1/ip/geo.json', (j) => [j.latitude, j.longitude]],
+    ['https://ipapi.co/json/', (j) => [j.latitude, j.longitude]],
+  ];
+  for (const [url, pick] of sources) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 7000);
+    try {
+      const res = await fetch(url, { signal: ctl.signal });
+      if (!res.ok) continue;
+      const [lat, lng] = pick(await res.json()).map(Number);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)) return { lat, lng };
+    } catch {
+      // try the next one
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
 }
+
+// the browser's own answer; some in-app browsers never answer at all, hence the outer timer
+function browserLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    const timer = setTimeout(() => resolve(null), 15000);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => (clearTimeout(timer), resolve(pos.coords)),
+      () => (clearTimeout(timer), resolve(null)),
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 600000 }
+    );
+  });
+}
+
+$('loc-geo').onclick = async () => {
+  const btn = $('loc-geo');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    status('loc-status', 'Asking your browser… (allow location if it asks)');
+    const pos = await browserLocation();
+    if (pos) return setLocation(pos.latitude, pos.longitude, 'Your location');
+    status('loc-status', `Your browser didn't share a location, so finding your approximate area…`);
+    const approx = await approxLocation();
+    if (approx) return setLocation(approx.lat, approx.lng, 'Approximate area (from your internet connection)');
+    failed(
+      'loc-status',
+      draft.info?.url || draft.link?.url || '',
+      'other',
+      `Couldn't find your location. Turn on location for this browser and try again. If you opened this link inside Telegram or Instagram, open it in Chrome or Safari instead.`
+    );
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 // one pin per project: compare links without case, "www.", trailing slashes or ".git"
 function sameLink(url) {
@@ -1188,7 +1318,9 @@ function resetDraft() {
   $('preview').classList.add('hidden');
   $('manual').classList.add('hidden');
   status('repo-status', '');
-  status('loc-status', 'Location is rounded to about 10 km. Your exact position is never stored.');
+  status('loc-status', LOC_HINT);
+  $('add-welcome').classList.add('hidden');
+  markChosenRepo();
   refreshSubmit();
 }
 
