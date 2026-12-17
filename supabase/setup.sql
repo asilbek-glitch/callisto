@@ -427,3 +427,57 @@ create or replace view public.reported_projects with (security_invoker = true) a
   group by p.id
   order by count(r.id) desc, max(r.created_at) desc;
 revoke all on public.reported_projects from anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Failed add attempts: when a signed-in person tries to add a project and
+-- it doesn't work, the site writes down who, which link and what error they
+-- saw. Only you can read it: open "add_failures" in the Table Editor.
+-- (People who can't reach the database at all can't be recorded here.)
+-- ---------------------------------------------------------------------
+create table if not exists public.add_failures (
+  id         bigint generated always as identity primary key,
+  user_id    uuid default auth.uid() references auth.users (id) on delete cascade,
+  login      text not null default '',
+  url        text not null default '' check (char_length(url) <= 300),
+  error      text not null default '' check (char_length(error) <= 300),
+  stage      text not null default 'other' check (stage in ('fetch', 'save', 'other')),
+  created_at timestamptz not null default now()
+);
+create index if not exists add_failures_created_idx on public.add_failures (created_at desc);
+
+alter table public.add_failures enable row level security;
+drop policy if exists "signed-in people log their own failures" on public.add_failures;
+create policy "signed-in people log their own failures" on public.add_failures
+  for insert to authenticated with check (user_id = auth.uid());
+revoke all on public.add_failures from anon, authenticated;
+grant insert (url, error, stage) on public.add_failures to authenticated;
+
+create or replace function public.add_failures_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in first.' using errcode = '42501';
+  end if;
+  -- quietly drop anything past 30 a day per person, so nobody can flood it
+  if (select count(*) from public.add_failures f where f.user_id = uid and f.created_at > now() - interval '1 day') >= 30 then
+    return null;
+  end if;
+  new.user_id := uid;
+  new.created_at := now();
+  new.login := coalesce((select coalesce(u.raw_user_meta_data ->> 'user_name', u.raw_user_meta_data ->> 'preferred_username', '')
+                         from auth.users u where u.id = uid), '');
+  new.url := left(coalesce(new.url, ''), 300);
+  new.error := left(coalesce(new.error, ''), 300);
+  return new;
+end;
+$$;
+drop trigger if exists add_failures_before_insert on public.add_failures;
+create trigger add_failures_before_insert before insert on public.add_failures
+  for each row execute function public.add_failures_before_insert();
+revoke execute on function public.add_failures_before_insert() from public, anon, authenticated;

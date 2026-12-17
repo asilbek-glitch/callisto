@@ -970,13 +970,23 @@ $('repo-input').addEventListener('input', () => {
   refreshSubmit();
 });
 
+// Tell the site owner (privately) when an add doesn't work, once per link and error
+const failuresLogged = new Set();
+function failed(statusId, url, stage, text) {
+  status(statusId, text, 'err');
+  const key = `${url}\n${text}`;
+  if (failuresLogged.has(key)) return;
+  failuresLogged.add(key);
+  data.logFailure?.(url, stage, text);
+}
+
 $('repo-fetch').onclick = async () => {
   const link = parseLink($('repo-input').value);
   draft.link = link;
   draft.info = null;
   $('preview').classList.add('hidden');
   $('manual').classList.add('hidden');
-  if (!link) return status('repo-status', 'That does not look like a link.', 'err');
+  if (!link) return failed('repo-status', $('repo-input').value.trim(), 'fetch', 'That does not look like a link.');
   const dup = findExisting(link.url);
   if (dup) {
     refreshSubmit();
@@ -985,7 +995,7 @@ $('repo-fetch').onclick = async () => {
 
   if (link.kind !== 'github' && ownershipProblem(link)) {
     refreshSubmit();
-    return status('repo-status', ownershipProblem(link), 'err');
+    return failed('repo-status', link.url, 'fetch', ownershipProblem(link));
   }
 
   if (link.kind === 'other') {
@@ -1006,12 +1016,12 @@ $('repo-fetch').onclick = async () => {
       return showDuplicate(dupAfter);
     }
     const problem = ownershipProblem(link, draft.info);
-    if (problem) return status('repo-status', problem, 'err');
+    if (problem) return failed('repo-status', link.url, 'fetch', problem);
     status('repo-status', 'Found it.', 'ok');
     renderPreview(draft.info);
   } catch (err) {
     if (err instanceof TypeError && data.mode === 'cloud') {
-      status('repo-status', 'Could not reach GitHub from here. Try again in a moment.', 'err');
+      failed('repo-status', link.url, 'fetch', 'Could not reach GitHub from here. Try again in a moment.');
     } else if (err instanceof TypeError) {
       // network blocked or offline: let the person fill in the details by hand
       draft.link = { kind: 'other', url: link.url, host: hostOf(link.url) };
@@ -1019,7 +1029,7 @@ $('repo-fetch').onclick = async () => {
       $('manual-name').value = link.repo || (link.path || '').split('/').pop() || '';
       $('manual').classList.remove('hidden');
     } else {
-      status('repo-status', err.message || 'Could not reach the server.', 'err');
+      failed('repo-status', link.url, 'fetch', err.message || 'Could not reach the server.');
     }
   } finally {
     $('repo-fetch').disabled = false;
@@ -1151,7 +1161,7 @@ $('submit').onclick = async () => {
   try {
     project = await data.add({ ...info, pitch: $('pitch-input').value.trim(), lat: draft.lat, lng: draft.lng });
   } catch (err) {
-    status('loc-status', err.message, 'err');
+    failed('loc-status', info.url, 'save', err.message);
     return;
   } finally {
     $('submit').textContent = 'Light it up ✦';

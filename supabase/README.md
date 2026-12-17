@@ -82,5 +82,7 @@ With a token the limit is 5,000 an hour.
 - **Reports:** **Table Editor → reported_projects** lists reported projects, most reported first, with reasons and notes.
   Five reports from different people hide a project automatically; set `hidden` back to `false` in **projects** to restore it.
   The raw reports are in the **reports** table. Supabase does not notify you, so check it now and then.
+- **Failed adds:** **Table Editor → add_failures** lists every time a signed-in person tried to add a project and it didn't work: their GitHub login, the link, the error they saw and when (at most 30 a day per person).
+  It can't record people who aren't signed in, or whose browser can't reach Supabase at all (blocked network, ad blocker).
 - **Free plan pause:** free Supabase projects pause after about a week without activity.
   Open the dashboard and click **Restore** if the map stops loading.

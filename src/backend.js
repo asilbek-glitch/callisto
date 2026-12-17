@@ -160,6 +160,13 @@ export async function createBackend() {
       if (error?.code === '23505') throw new Error("You've already reported this project. Thanks.");
       if (error) throw new Error(friendly(error));
     },
+    logFailure(url, stage, error) {
+      // best effort, for the owner's eyes only; never let it break the page
+      if (!user) return;
+      sb.from('add_failures')
+        .insert({ url: String(url || '').slice(0, 300), stage, error: String(error || '').slice(0, 300) })
+        .then(({ error: e }) => e && console.warn('Could not record the failed add:', e.message), () => {});
+    },
     async setPitch(id, pitch) {
       if (!user) throw new Error('Sign in with GitHub to edit your project.');
       const { data, error } = await sb.from('projects').update({ pitch }).eq('id', id).select('id');
@@ -231,6 +238,7 @@ function localBackend(reason, detail = '') {
     canReport() {
       return false; // nothing to report in a map only you can see
     },
+    logFailure() {},
     async setPitch(id, pitch) {
       local.updateProject(id, { pitch });
     },
